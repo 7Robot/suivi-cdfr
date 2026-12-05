@@ -5,6 +5,7 @@ import { APP_CONFIG } from './config.js';
 import { BUREAU_THEMES, POLES, STATUSES, TECH_THEMES } from './initial-data.js';
 import { Storage } from './storage.js';
 
+const nowInit = new Date();
 const state = {
   role: null, // null (non connecté) | 'membre' | 'bureau'
   tasks: [],
@@ -13,7 +14,9 @@ const state = {
     memberStatuses: {},
   },
   activePole: 'all',
-  activeView: 'table', // 'table' | 'kanban' | 'deadlines'
+  activeView: 'table', // 'table' | 'kanban' | 'deadlines' | 'calendar' | 'people'
+  calendarYear: nowInit.getFullYear(),
+  calendarMonth: nowInit.getMonth(), // 0..11
   filters: {
     search: '',
     theme: '',
@@ -717,6 +720,168 @@ function renderDeadlinesView(tasks) {
     html || `<div class="empty-state">Aucune tâche ne correspond à vos filtres.</div>`;
 }
 
+// ==================== RENDERING: CALENDAR VIEW ====================
+function toIsoDate(year, month, day) {
+  const m = String(month + 1).padStart(2, '0');
+  const d = String(day).padStart(2, '0');
+  return `${year}-${m}-${d}`;
+}
+
+function renderCalendarView(tasks) {
+  const container = $('#view-container');
+  const year = state.calendarYear;
+  const month = state.calendarMonth;
+
+  const firstOfMonth = new Date(year, month, 1);
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  // Lundi = 0 ... Dimanche = 6
+  const startOffset = (firstOfMonth.getDay() + 6) % 7;
+  const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
+
+  const today = new Date();
+  const todayIso = toIsoDate(today.getFullYear(), today.getMonth(), today.getDate());
+  const cdfrIso = state.settings.competitionDate || '';
+
+  // Grouper les tâches par date limite ISO
+  const byDate = new Map();
+  let undatedCount = 0;
+  tasks.forEach((t) => {
+    if (!t.deadline) {
+      undatedCount++;
+      return;
+    }
+    if (!byDate.has(t.deadline)) byDate.set(t.deadline, []);
+    byDate.get(t.deadline).push(t);
+  });
+
+  const monthLabel = firstOfMonth.toLocaleDateString('fr-FR', {
+    month: 'long',
+    year: 'numeric',
+  });
+
+  const weekdays = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
+  let cellsHtml = '';
+
+  for (let i = 0; i < totalCells; i++) {
+    const cellDate = new Date(year, month, 1 - startOffset + i);
+    const cy = cellDate.getFullYear();
+    const cm = cellDate.getMonth();
+    const cd = cellDate.getDate();
+    const iso = toIsoDate(cy, cm, cd);
+
+    const isOther = cm !== month;
+    const isToday = iso === todayIso;
+    const dayTasks = byDate.get(iso) || [];
+
+    const eventsHtml = [];
+    if (cdfrIso && iso === cdfrIso) {
+      eventsHtml.push(
+        `<div class="calendar-event calendar-event-cdfr" title="Coupe de France de Robotique">🏆 Coupe de France</div>`
+      );
+    }
+
+    dayTasks.forEach((t) => {
+      const pole = getPoleInfo(t.pole);
+      let cls = 'calendar-event-ok';
+      if (t.status === 'Terminé') cls = 'calendar-event-done';
+      else {
+        const dlCls = getDeadlineClass(t);
+        if (dlCls === 'deadline-overdue') cls = 'calendar-event-overdue';
+        else if (dlCls === 'deadline-soon') cls = 'calendar-event-soon';
+      }
+      eventsHtml.push(
+        `<button type="button" class="calendar-event ${cls}" data-open-task="${t.id}" title="${escapeHtml(t.title)} (${escapeHtml(t.status)}${t.responsibles ? ' — ' + escapeHtml(t.responsibles) : ''})">${pole.icon} ${escapeHtml(t.title)}</button>`
+      );
+    });
+
+    const addBtn =
+      state.role === 'bureau'
+        ? `<button type="button" class="calendar-add-btn" data-calendar-add="${iso}" title="Ajouter une tâche pour le ${formatDateFr(iso)}">+</button>`
+        : '';
+
+    cellsHtml += `
+      <div class="calendar-cell ${isOther ? 'is-other-month' : ''} ${isToday ? 'is-today' : ''}">
+        <div class="calendar-cell-head">
+          <span class="calendar-day-num">${cd}</span>
+          ${addBtn}
+        </div>
+        <div class="calendar-events">${eventsHtml.join('')}</div>
+      </div>
+    `;
+  }
+
+  container.innerHTML = `
+    <div class="calendar-shell">
+      <div class="calendar-header">
+        <h2 class="calendar-title">📆 ${escapeHtml(monthLabel)}</h2>
+        <div class="calendar-nav">
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-cal-prev">◀ Précédent</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-cal-today">Aujourd'hui</button>
+          ${
+            cdfrIso
+              ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-cal-cdfr" title="Aller au mois de la CDFR">🏆 Mois CDFR</button>`
+              : ''
+          }
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-cal-next">Suivant ▶</button>
+        </div>
+      </div>
+      <div class="calendar-weekdays">
+        ${weekdays.map((d) => `<div class="calendar-weekday">${d}</div>`).join('')}
+      </div>
+      <div class="calendar-grid">${cellsHtml}</div>
+      <div class="calendar-legend">
+        <div class="calendar-legend-items">
+          <span><span class="badge status-termine">Terminé</span></span>
+          <span><span class="badge prio-urgente">En retard</span></span>
+          <span><span class="badge prio-haute">≤ 14 jours</span></span>
+          <span><span class="badge prio-moyenne">À venir</span></span>
+        </div>
+        <div>
+          ${
+            undatedCount > 0
+              ? `<span>📌 ${undatedCount} tâche(s) sans deadline (visibles dans Tableau / Deadlines)</span>`
+              : '<span>Toutes les tâches affichées ont une deadline.</span>'
+          }
+        </div>
+      </div>
+    </div>
+  `;
+
+  $('#btn-cal-prev').addEventListener('click', () => {
+    state.calendarMonth--;
+    if (state.calendarMonth < 0) {
+      state.calendarMonth = 11;
+      state.calendarYear--;
+    }
+    renderAll();
+  });
+  $('#btn-cal-next').addEventListener('click', () => {
+    state.calendarMonth++;
+    if (state.calendarMonth > 11) {
+      state.calendarMonth = 0;
+      state.calendarYear++;
+    }
+    renderAll();
+  });
+  $('#btn-cal-today').addEventListener('click', () => {
+    const n = new Date();
+    state.calendarYear = n.getFullYear();
+    state.calendarMonth = n.getMonth();
+    renderAll();
+  });
+  const btnCdfr = $('#btn-cal-cdfr');
+  if (btnCdfr && cdfrIso) {
+    btnCdfr.addEventListener('click', () => {
+      const [y, m] = cdfrIso.split('-').map(Number);
+      if (y && m) {
+        state.calendarYear = y;
+        state.calendarMonth = m - 1;
+        renderAll();
+      }
+    });
+  }
+}
+
 // ==================== RENDERING: PEOPLE VIEW ====================
 function renderPeopleView(tasks) {
   const container = $('#view-container');
@@ -852,6 +1017,7 @@ function renderAll() {
   if (state.activeView === 'table') renderTableView(filtered);
   else if (state.activeView === 'kanban') renderKanbanView(filtered);
   else if (state.activeView === 'deadlines') renderDeadlinesView(filtered);
+  else if (state.activeView === 'calendar') renderCalendarView(filtered);
   else renderPeopleView(filtered);
 
   $('#last-updated').textContent = `Mis à jour à ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
@@ -905,7 +1071,7 @@ async function handleMemberStatusChange(memberName, newStatus) {
   }
 }
 
-function openTaskModal(taskId = null) {
+function openTaskModal(taskId = null, prefillDeadline = '') {
   const isNew = !taskId;
   const defaultPole = state.activePole === 'all' ? 'robot-principal' : state.activePole;
   const task = isNew
@@ -917,7 +1083,7 @@ function openTaskModal(taskId = null) {
         responsibles: '',
         referent2A: '',
         deliverable: '',
-        deadline: '',
+        deadline: prefillDeadline,
         priority: 'Moyenne',
         status: 'À faire',
         remarks: '',
@@ -1225,6 +1391,12 @@ function bindEvents() {
   });
 
   viewContainer.addEventListener('click', (e) => {
+    const calAddBtn = e.target.closest('[data-calendar-add]');
+    if (calAddBtn) {
+      e.stopPropagation();
+      openTaskModal(null, calAddBtn.dataset.calendarAdd);
+      return;
+    }
     const personBtn = e.target.closest('[data-select-person]');
     if (personBtn) {
       e.stopPropagation();
