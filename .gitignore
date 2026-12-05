@@ -1,0 +1,6 @@
+*.lnk
+*.xlsx
+supabase-seed-private.sql
+*-private.json
+.DS_Store
+Thumbs.db

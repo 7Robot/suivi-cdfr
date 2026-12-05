@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>7robot — Suivi CDFR 2026-2027</title>
+  <link rel="icon" type="image/x-icon" href="assets/7robot.ico" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <!-- ==================== ÉCRAN DE CONNEXION OBLIGATOIRE ==================== -->
+  <div id="auth-gate" class="auth-gate">
+    <div class="auth-gate-card">
+      <div class="auth-gate-header">
+        <div class="brand-logo auth-gate-logo" aria-hidden="true">7R</div>
+        <h1>7robot — Accès réservé au club</h1>
+        <p>Suivi interne Coupe de France de Robotique</p>
+      </div>
+
+      <form id="form-gate-auth" class="auth-gate-form">
+        <div class="role-selector">
+          <label class="role-option">
+            <input type="radio" name="gate-role" value="membre" checked />
+            <div class="role-option-card">
+              <span class="role-option-icon">🛠️</span>
+              <strong>Membre</strong>
+              <small>Consulter &amp; mettre à jour statuts / remarques</small>
+            </div>
+          </label>
+          <label class="role-option">
+            <input type="radio" name="gate-role" value="bureau" />
+            <div class="role-option-card">
+              <span class="role-option-icon">🔑</span>
+              <strong>Bureau</strong>
+              <small>Accès complet &amp; gestion des deadlines</small>
+            </div>
+          </label>
+        </div>
+
+        <div class="form-group">
+          <label for="gate-password">Code d'accès</label>
+          <input type="password" id="gate-password" placeholder="Entrez le mot de passe du rôle" required autocomplete="current-password" />
+        </div>
+
+        <p class="form-error hidden" id="gate-error"></p>
+        <p class="form-hint hidden" id="gate-setup-warning"></p>
+
+        <button type="submit" class="btn btn-primary auth-gate-submit" id="btn-gate-submit">
+          Se connecter
+        </button>
+      </form>
+
+      <div class="auth-gate-footer">
+        <span>🔒 Aucune donnée n'est accessible sans authentification.</span>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-gate-theme" title="Changer de thème">🌙 Thème</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== APPLICATION (MASQUÉE TANT QUE NON CONNECTÉ) ==================== -->
+  <div id="app-shell" class="hidden">
+  <!-- ==================== TOP NAVIGATION ==================== -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">7R</div>
+        <div class="brand-text">
+          <h1>7robot <span class="badge-season" id="season-badge">CDFR 2026-2027</span></h1>
+          <p class="brand-sub">Organisation Coupe de France de Robotique</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="countdown-pill" id="countdown-pill" title="Date cible de la Coupe de France de Robotique">
+          <span class="countdown-dot"></span>
+          <span id="countdown-text">Chargement...</span>
+          <button class="icon-btn-mini bureau-only hidden" id="btn-edit-cdfr-date" title="Modifier la date de la CDFR (Bureau)">✏️</button>
+        </div>
+
+        <button class="btn btn-ghost btn-icon" id="btn-theme-toggle" title="Changer de thème (Clair / Sombre)" aria-label="Changer de thème">
+          <span id="theme-icon">🌙</span>
+        </button>
+
+        <div class="role-widget">
+          <span class="role-badge role-membre" id="role-badge">🛠️ Membre</span>
+          <button class="btn btn-ghost btn-sm" id="btn-auth">Changer de rôle</button>
+          <button class="btn btn-danger-ghost btn-sm" id="btn-logout" title="Se déconnecter">Déconnexion</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== MAIN CONTENT ==================== -->
+  <main class="container">
+    <!-- Role info banner -->
+    <div class="info-banner" id="role-banner">
+      <div class="info-banner-text" id="role-banner-text">
+        Mode lecture seule. Connectez-vous en tant que <strong>Membre</strong> pour mettre à jour les statuts et remarques, ou en tant que <strong>Bureau</strong> pour gérer les deadlines et les tâches.
+      </div>
+      <div class="info-banner-meta">
+        <span class="sync-badge" id="sync-badge">💾 Stockage local</span>
+      </div>
+    </div>
+
+    <!-- KPI Cards -->
+    <section class="kpi-grid" aria-label="Indicateurs clés">
+      <article class="kpi-card">
+        <div class="kpi-label">Total tâches</div>
+        <div class="kpi-value" id="kpi-total">0</div>
+        <div class="kpi-sub" id="kpi-breakdown">RP: 0 · PAMIs: 0 · ZdC: 0</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">En cours</div>
+        <div class="kpi-value kpi-accent-blue" id="kpi-in-progress">0</div>
+        <div class="kpi-sub" id="kpi-todo-waiting">0 à faire · 0 en attente</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Taux de complétion</div>
+        <div class="kpi-value kpi-accent-green" id="kpi-completion">0%</div>
+        <div class="progress-bar">
+          <div class="progress-fill" id="kpi-progress-fill" style="width: 0%"></div>
+        </div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Deadlines critiques</div>
+        <div class="kpi-value kpi-accent-amber" id="kpi-deadlines">0</div>
+        <div class="kpi-sub" id="kpi-deadlines-sub">Retard ou &lt; 14 jours</div>
+      </article>
+    </section>
+
+    <!-- Controls & Filters -->
+    <section class="toolbar">
+      <div class="pole-tabs" role="tablist" aria-label="Filtrer par pôle">
+        <button class="pole-tab active" data-pole="all" role="tab" aria-selected="true">Tous les pôles</button>
+        <button class="pole-tab" data-pole="robot-principal" role="tab">🤖 Robot Principal</button>
+        <button class="pole-tab" data-pole="pamis" role="tab">⚡ PAMIs</button>
+        <button class="pole-tab" data-pole="zone-de-calcul" role="tab">🧠 Zone de Calcul</button>
+      </div>
+
+      <div class="toolbar-right">
+        <div class="view-switcher" role="group" aria-label="Mode d'affichage">
+          <button class="view-btn active" data-view="table">📋 Tableau</button>
+          <button class="view-btn" data-view="kanban">🗂️ Kanban</button>
+          <button class="view-btn" data-view="deadlines">📅 Deadlines</button>
+          <button class="view-btn" data-view="people">👤 Par membre</button>
+        </div>
+
+        <button class="btn btn-primary bureau-only hidden" id="btn-new-task">+ Nouvelle tâche</button>
+      </div>
+    </section>
+
+    <section class="filters-bar">
+      <div class="person-picker">
+        <span class="person-picker-label">👤 Membre :</span>
+        <select id="filter-person" aria-label="Choisir une personne pour voir ses tâches">
+          <option value="">Tous les membres</option>
+        </select>
+        <select id="filter-person-role" class="hidden" aria-label="Rôle de la personne sur les tâches">
+          <option value="all">Responsable + Référent 2A</option>
+          <option value="responsible">Responsable uniquement</option>
+          <option value="referent">Référent 2A uniquement</option>
+        </select>
+      </div>
+
+      <div class="search-box">
+        <span class="search-icon">🔍</span>
+        <input type="search" id="filter-search" placeholder="Rechercher une tâche, une remarque..." />
+      </div>
+
+      <select id="filter-theme" aria-label="Filtrer par thème">
+        <option value="">Tous les thèmes</option>
+        <option value="Méca">Méca</option>
+        <option value="Élec">Élec</option>
+        <option value="Code">Code</option>
+      </select>
+
+      <select id="filter-status" aria-label="Filtrer par statut">
+        <option value="">Tous les statuts</option>
+        <option value="À faire">À faire</option>
+        <option value="En cours">En cours</option>
+        <option value="En attente">En attente</option>
+        <option value="Terminé">Terminé</option>
+      </select>
+
+      <select id="filter-priority" aria-label="Filtrer par priorité">
+        <option value="">Toutes les priorités</option>
+        <option value="Urgente">Urgente</option>
+        <option value="Haute">Haute</option>
+        <option value="Moyenne">Moyenne</option>
+        <option value="Basse">Basse</option>
+      </select>
+
+      <button class="btn btn-ghost btn-sm" id="btn-reset-filters">Réinitialiser</button>
+    </section>
+
+    <!-- Active person summary banner -->
+    <section id="person-banner" class="person-banner hidden" aria-live="polite"></section>
+
+    <!-- Dynamic Views Container -->
+    <section id="view-container" class="view-container" aria-live="polite"></section>
+
+    <!-- Data Actions Footer -->
+    <footer class="footer-bar">
+      <div class="footer-left">
+        <span>7robot · ENSEEIHT — Suivi CDFR</span>
+        <span class="dot-sep">•</span>
+        <span id="last-updated">Prêt</span>
+      </div>
+      <div class="footer-actions">
+        <button class="btn btn-ghost btn-sm" id="btn-export-csv" title="Télécharger en CSV (compatible Excel)">⬇️ Export Excel (CSV)</button>
+        <button class="btn btn-ghost btn-sm" id="btn-export-json" title="Sauvegarder toutes les données en JSON">⬇️ Export JSON</button>
+        <label class="btn btn-ghost btn-sm bureau-only hidden" title="Importer un fichier JSON sauvegardé">
+          ⬆️ Import JSON
+          <input type="file" id="input-import-json" accept="application/json" hidden />
+        </label>
+      </div>
+    </footer>
+  </main>
+  </div><!-- /#app-shell -->
+
+  <!-- ==================== MODAL: AUTHENTIFICATION ==================== -->
+  <div class="modal-backdrop hidden" id="modal-auth" role="dialog" aria-modal="true" aria-labelledby="modal-auth-title">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h2 id="modal-auth-title">Connexion 7robot</h2>
+        <button class="icon-btn" data-close-modal="modal-auth" aria-label="Fermer">✕</button>
+      </div>
+      <form id="form-auth" class="modal-body">
+        <div class="role-selector">
+          <label class="role-option">
+            <input type="radio" name="auth-role" value="membre" checked />
+            <div class="role-option-card">
+              <span class="role-option-icon">🛠️</span>
+              <strong>Membre</strong>
+              <small>Modifier statuts &amp; remarques</small>
+            </div>
+          </label>
+          <label class="role-option">
+            <input type="radio" name="auth-role" value="bureau" />
+            <div class="role-option-card">
+              <span class="role-option-icon">🔑</span>
+              <strong>Bureau</strong>
+              <small>Accès complet &amp; deadlines</small>
+            </div>
+          </label>
+        </div>
+
+        <div class="form-group">
+          <label for="auth-password">Code d'accès</label>
+          <input type="password" id="auth-password" placeholder="Entrez le mot de passe du rôle" required autocomplete="current-password" />
+          <p class="form-hint" id="auth-hint"></p>
+        </div>
+
+        <p class="form-error hidden" id="auth-error"></p>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-auth">Annuler</button>
+          <button type="submit" class="btn btn-primary">Se connecter</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: CRÉATION / ÉDITION TÂCHE ==================== -->
+  <div class="modal-backdrop hidden" id="modal-task" role="dialog" aria-modal="true" aria-labelledby="modal-task-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="modal-task-title">Détails de la tâche</h2>
+        <button class="icon-btn" data-close-modal="modal-task" aria-label="Fermer">✕</button>
+      </div>
+      <form id="form-task" class="modal-body">
+        <input type="hidden" id="task-id" />
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="task-pole">Pôle</label>
+            <select id="task-pole" required>
+              <option value="robot-principal">🤖 Robot Principal</option>
+              <option value="pamis">⚡ PAMIs</option>
+              <option value="zone-de-calcul">🧠 Zone de Calcul</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="task-theme">Thème prépondérant</label>
+            <select id="task-theme" required>
+              <option value="Méca">Méca</option>
+              <option value="Élec">Élec</option>
+              <option value="Code">Code</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="task-title">Tâche / Sous-projet</label>
+          <input type="text" id="task-title" required placeholder="Ex: Banc de test pompes" />
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="task-responsibles">Responsable(s)</label>
+            <input type="text" id="task-responsibles" placeholder="Ex: Valentin, Achille" />
+          </div>
+          <div class="form-group">
+            <label for="task-referent">Référent 2A</label>
+            <input type="text" id="task-referent" placeholder="Ex: Valentin" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="task-deliverable">Objectif / Livrable</label>
+          <input type="text" id="task-deliverable" placeholder="Ex: Prototype testé sur table" />
+        </div>
+
+        <div class="form-grid-3">
+          <div class="form-group">
+            <label for="task-deadline">
+              Date limite <span class="lock-pill" id="deadline-lock-label">🔒 Bureau</span>
+            </label>
+            <input type="date" id="task-deadline" />
+          </div>
+          <div class="form-group">
+            <label for="task-priority">Priorité</label>
+            <select id="task-priority">
+              <option value="Basse">Basse</option>
+              <option value="Moyenne">Moyenne</option>
+              <option value="Haute">Haute</option>
+              <option value="Urgente">Urgente</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="task-status">Statut</label>
+            <select id="task-status">
+              <option value="À faire">À faire</option>
+              <option value="En cours">En cours</option>
+              <option value="En attente">En attente</option>
+              <option value="Terminé">Terminé</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="task-remarks">Remarques</label>
+          <textarea id="task-remarks" rows="3" placeholder="Avancement, blocages, liens CAO/Git..."></textarea>
+        </div>
+
+        <div class="modal-footer modal-footer-between">
+          <button type="button" class="btn btn-danger hidden" id="btn-delete-task">🗑️ Supprimer</button>
+          <div class="modal-footer-right">
+            <button type="button" class="btn btn-ghost" data-close-modal="modal-task">Annuler</button>
+            <button type="submit" class="btn btn-primary" id="btn-save-task">Enregistrer</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: DATE DE LA CDFR (BUREAU) ==================== -->
+  <div class="modal-backdrop hidden" id="modal-cdfr-date" role="dialog" aria-modal="true" aria-labelledby="modal-cdfr-title">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h2 id="modal-cdfr-title">Date de la CDFR</h2>
+        <button class="icon-btn" data-close-modal="modal-cdfr-date" aria-label="Fermer">✕</button>
+      </div>
+      <form id="form-cdfr-date" class="modal-body">
+        <div class="form-group">
+          <label for="input-cdfr-date">Date du début de la compétition</label>
+          <input type="date" id="input-cdfr-date" required />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-cdfr-date">Annuler</button>
+          <button type="submit" class="btn btn-primary">Enregistrer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast notifications -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
