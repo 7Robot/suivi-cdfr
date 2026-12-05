@@ -15,8 +15,8 @@ export const APP_CONFIG = {
   // --- Supabase (obligatoire pour le déploiement public sécurisé) ---
   // La clé "anon public" est prévue pour être publique : la sécurité repose
   // entièrement sur les règles RLS côté Supabase (aucune lecture sans login).
-  supabaseUrl: '',
-  supabaseAnonKey: '',
+  supabaseUrl: 'https://vvkwrecchytfbnnfsdwi.supabase.co',
+  supabaseAnonKey: 'sb_publishable_-catvDZuBl2vAuvAsqG4cQ_pp8b5K9E',
 
   // Emails des 2 comptes créés dans Supabase Authentication > Users
   supabaseAccounts: {
