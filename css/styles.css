@@ -502,6 +502,20 @@ html, body {
   color: #fff;
 }
 
+.pole-tab-bureau {
+  color: var(--amber);
+}
+
+.pole-tab-bureau:hover {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.pole-tab-bureau.active {
+  background: var(--amber);
+  color: #fff;
+}
+
 .toolbar-right {
   display: flex;
   align-items: center;
@@ -976,6 +990,10 @@ html, body {
 .theme-meca { background: var(--amber-soft); color: var(--amber); }
 .theme-elec { background: var(--cyan-soft); color: var(--cyan); }
 .theme-code { background: var(--purple-soft); color: var(--purple); }
+.theme-treso { background: var(--green-soft); color: var(--green); }
+.theme-achats { background: var(--primary-soft); color: var(--primary); }
+.theme-com { background: var(--purple-soft); color: var(--purple); }
+.theme-admin { background: var(--amber-soft); color: var(--amber); }
 
 .prio-urgente { background: var(--red-soft); color: var(--red); }
 .prio-haute { background: var(--amber-soft); color: var(--amber); }

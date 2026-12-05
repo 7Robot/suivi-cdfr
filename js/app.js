@@ -2,7 +2,7 @@
 // Application principale — 7robot Suivi CDFR
 // =============================================================================
 import { APP_CONFIG } from './config.js';
-import { POLES, STATUSES } from './initial-data.js';
+import { BUREAU_THEMES, POLES, STATUSES, TECH_THEMES } from './initial-data.js';
 import { Storage } from './storage.js';
 
 const state = {
@@ -83,7 +83,47 @@ function getDeadlineClass(task) {
 function getThemeClass(theme) {
   if (theme === 'Méca') return 'theme-meca';
   if (theme === 'Élec') return 'theme-elec';
-  return 'theme-code';
+  if (theme === 'Code') return 'theme-code';
+  if (theme === 'Tréso / Sponsors') return 'theme-treso';
+  if (theme === 'Achats / Logistique') return 'theme-achats';
+  if (theme === 'Com / Goodies') return 'theme-com';
+  return 'theme-admin';
+}
+
+function getThemesForPole(pole) {
+  return pole === 'bureau' ? BUREAU_THEMES : TECH_THEMES;
+}
+
+function populateThemeFilter() {
+  const select = $('#filter-theme');
+  const current = state.filters.theme;
+  const themes = getThemesForPole(state.activePole);
+  select.innerHTML = '<option value="">Tous les thèmes</option>';
+  themes.forEach((th) => {
+    const opt = document.createElement('option');
+    opt.value = th;
+    opt.textContent = th;
+    select.appendChild(opt);
+  });
+  if (themes.includes(current)) {
+    select.value = current;
+  } else {
+    state.filters.theme = '';
+    select.value = '';
+  }
+}
+
+function populateTaskThemeOptions(pole, selectedTheme = '') {
+  const select = $('#task-theme');
+  const themes = getThemesForPole(pole);
+  select.innerHTML = '';
+  themes.forEach((th) => {
+    const opt = document.createElement('option');
+    opt.value = th;
+    opt.textContent = th;
+    select.appendChild(opt);
+  });
+  select.value = themes.includes(selectedTheme) ? selectedTheme : themes[0];
 }
 
 function getPriorityClass(prio) {
@@ -180,7 +220,11 @@ function renderPersonChips(raw) {
 function getFilteredTasks() {
   const q = state.filters.search.trim().toLowerCase();
   return state.tasks.filter((t) => {
-    if (state.activePole !== 'all' && t.pole !== state.activePole) return false;
+    if (state.activePole === 'all') {
+      if (t.pole === 'bureau') return false;
+    } else if (t.pole !== state.activePole) {
+      return false;
+    }
     if (state.filters.theme && t.theme !== state.filters.theme) return false;
     if (state.filters.status && t.status !== state.filters.status) return false;
     if (state.filters.priority && t.priority !== state.filters.priority) return false;
@@ -367,7 +411,15 @@ function renderKPIs(tasks) {
   });
 
   $('#kpi-total').textContent = total;
-  $('#kpi-breakdown').textContent = `RP: ${rp} · PAMIs: ${pamis} · ZdC: ${zdc}`;
+  if (state.activePole === 'bureau') {
+    const treso = tasks.filter((t) => t.theme === 'Tréso / Sponsors').length;
+    const achats = tasks.filter((t) => t.theme === 'Achats / Logistique').length;
+    const com = tasks.filter((t) => t.theme === 'Com / Goodies').length;
+    const admin = tasks.filter((t) => t.theme === 'Admin / Inscriptions').length;
+    $('#kpi-breakdown').textContent = `Tréso: ${treso} · Achats: ${achats} · Com: ${com} · Admin: ${admin}`;
+  } else {
+    $('#kpi-breakdown').textContent = `RP: ${rp} · PAMIs: ${pamis} · ZdC: ${zdc}`;
+  }
   $('#kpi-in-progress').textContent = inProgress;
   $('#kpi-todo-waiting').textContent = `${todo} à faire · ${waiting} en attente`;
   $('#kpi-completion').textContent = `${pct}%`;
@@ -412,7 +464,7 @@ function renderTableView(tasks) {
   const container = $('#view-container');
   const polesToShow =
     state.activePole === 'all'
-      ? POLES
+      ? POLES.filter((p) => !p.bureauOnly)
       : POLES.filter((p) => p.id === state.activePole);
 
   let html = '';
@@ -777,10 +829,20 @@ function renderPeopleView(tasks) {
 
 // ==================== MASTER RENDER ====================
 function renderAll() {
+  if (state.role !== 'bureau' && state.activePole === 'bureau') {
+    state.activePole = 'all';
+    $$('.pole-tab').forEach((t) => {
+      const isAll = t.dataset.pole === 'all';
+      t.classList.toggle('active', isAll);
+      t.setAttribute('aria-selected', isAll ? 'true' : 'false');
+    });
+  }
+
   renderRoleUI();
   if (!state.role) return;
 
   renderCountdown();
+  populateThemeFilter();
   populatePersonFilter();
 
   const filtered = getFilteredTasks();
@@ -845,11 +907,12 @@ async function handleMemberStatusChange(memberName, newStatus) {
 
 function openTaskModal(taskId = null) {
   const isNew = !taskId;
+  const defaultPole = state.activePole === 'all' ? 'robot-principal' : state.activePole;
   const task = isNew
     ? {
         id: '',
-        pole: state.activePole === 'all' ? 'robot-principal' : state.activePole,
-        theme: 'Méca',
+        pole: defaultPole,
+        theme: getThemesForPole(defaultPole)[0],
         title: '',
         responsibles: '',
         referent2A: '',
@@ -864,7 +927,9 @@ function openTaskModal(taskId = null) {
   if (!task) return;
 
   $('#modal-task-title').textContent = isNew
-    ? 'Nouvelle tâche CDFR'
+    ? task.pole === 'bureau'
+      ? 'Nouvelle tâche Bureau (privée)'
+      : 'Nouvelle tâche CDFR'
     : state.role === 'bureau'
       ? 'Modifier la tâche (Bureau)'
       : state.role === 'membre'
@@ -873,7 +938,7 @@ function openTaskModal(taskId = null) {
 
   $('#task-id').value = task.id;
   $('#task-pole').value = task.pole;
-  $('#task-theme').value = task.theme;
+  populateTaskThemeOptions(task.pole, task.theme);
   $('#task-title').value = task.title;
   $('#task-responsibles').value = task.responsibles;
   $('#task-referent').value = task.referent2A;
@@ -1177,6 +1242,11 @@ function bindEvents() {
 
   // New task button (Bureau)
   $('#btn-new-task').addEventListener('click', () => openTaskModal(null));
+
+  // Mettre à jour les thèmes quand on change de pôle dans la modale
+  $('#task-pole').addEventListener('change', (e) => {
+    populateTaskThemeOptions(e.target.value);
+  });
 
   // Task form save
   $('#form-task').addEventListener('submit', async (e) => {

@@ -12,7 +12,7 @@
 
 create table if not exists public.cdfr_tasks (
   id text primary key,
-  pole text not null check (pole in ('robot-principal', 'pamis', 'zone-de-calcul')),
+  pole text not null check (pole in ('robot-principal', 'pamis', 'zone-de-calcul', 'bureau')),
   theme text not null default 'Méca',
   title text not null,
   responsibles text not null default '',
@@ -52,10 +52,15 @@ drop policy if exists "Bureau: accès complet tâches" on public.cdfr_tasks;
 drop policy if exists "Bureau: accès complet paramètres" on public.cdfr_settings;
 drop policy if exists "Membre: mise à jour autorisée" on public.cdfr_tasks;
 
--- AUCUNE lecture sans connexion : seuls membre@7robot.fr et bureau@7robot.fr peuvent lire
+-- AUCUNE lecture sans connexion :
+-- - Les Membres ne peuvent lire QUE les pôles techniques (jamais pole = 'bureau')
+-- - Le Bureau a accès complet via la politique dédiée ci-dessous
 create policy "Club: lecture réservée aux membres et bureau"
   on public.cdfr_tasks for select
-  using ((auth.jwt() ->> 'email') in ('membre@7robot.fr', 'bureau@7robot.fr'));
+  using (
+    (auth.jwt() ->> 'email') = 'bureau@7robot.fr'
+    or ((auth.jwt() ->> 'email') = 'membre@7robot.fr' and pole <> 'bureau')
+  );
 
 create policy "Club: lecture paramètres réservée"
   on public.cdfr_settings for select
@@ -72,11 +77,11 @@ create policy "Bureau: accès complet paramètres"
   using ((auth.jwt() ->> 'email') = 'bureau@7robot.fr')
   with check ((auth.jwt() ->> 'email') = 'bureau@7robot.fr');
 
--- Les Membres peuvent mettre à jour une tâche...
+-- Les Membres peuvent mettre à jour une tâche technique (jamais le pôle bureau)...
 create policy "Membre: mise à jour autorisée"
   on public.cdfr_tasks for update
-  using ((auth.jwt() ->> 'email') = 'membre@7robot.fr')
-  with check ((auth.jwt() ->> 'email') = 'membre@7robot.fr');
+  using ((auth.jwt() ->> 'email') = 'membre@7robot.fr' and pole <> 'bureau')
+  with check ((auth.jwt() ->> 'email') = 'membre@7robot.fr' and pole <> 'bureau');
 
 -- ...MAIS un trigger côté serveur garantit qu'un Membre ne peut JAMAIS
 -- modifier la deadline ni les autres champs réservés au Bureau !
