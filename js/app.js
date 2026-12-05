@@ -9,6 +9,7 @@ const nowInit = new Date();
 const state = {
   role: null, // null (non connecté) | 'membre' | 'bureau'
   tasks: [],
+  events: [],
   settings: {
     competitionDate: APP_CONFIG.defaultCompetitionDate,
     memberStatuses: {},
@@ -17,6 +18,8 @@ const state = {
   activeView: 'table', // 'table' | 'kanban' | 'deadlines' | 'calendar' | 'people'
   calendarYear: nowInit.getFullYear(),
   calendarMonth: nowInit.getMonth(), // 0..11
+  calendarShowEvents: true,
+  calendarShowDeadlines: true,
   filters: {
     search: '',
     theme: '',
@@ -721,10 +724,25 @@ function renderDeadlinesView(tasks) {
 }
 
 // ==================== RENDERING: CALENDAR VIEW ====================
+const EVENT_CATEGORIES = {
+  competition: { label: 'Compétition', icon: '🏆' },
+  reunion: { label: 'Réunion / AG', icon: '🗓️' },
+  tests: { label: 'Tests / Homologation', icon: '🧪' },
+  club: { label: 'Démo / Club', icon: '🎪' },
+  bureau: { label: 'Bureau (privé)', icon: '🔑' },
+};
+
 function toIsoDate(year, month, day) {
   const m = String(month + 1).padStart(2, '0');
   const d = String(day).padStart(2, '0');
   return `${year}-${m}-${d}`;
+}
+
+function formatEventDateRange(ev) {
+  if (!ev.endDate || ev.endDate === ev.startDate) {
+    return formatDateFr(ev.startDate);
+  }
+  return `${formatDateFr(ev.startDate)} → ${formatDateFr(ev.endDate)}`;
 }
 
 function renderCalendarView(tasks) {
@@ -742,16 +760,64 @@ function renderCalendarView(tasks) {
   const todayIso = toIsoDate(today.getFullYear(), today.getMonth(), today.getDate());
   const cdfrIso = state.settings.competitionDate || '';
 
+  // Filtrer les événements visibles (si onglet Bureau, montrer surtout les événements Bureau + compétitions, sinon tout ce qui est autorisé)
+  const visibleEvents = state.events.filter((ev) => {
+    if (state.role !== 'bureau' && (ev.bureauOnly || ev.category === 'bureau')) {
+      return false;
+    }
+    if (state.activePole === 'bureau') {
+      return ev.bureauOnly || ev.category === 'bureau';
+    }
+    return true;
+  });
+
+  // Prochains événements à venir (4 max)
+  const upcoming = visibleEvents
+    .filter((ev) => (ev.endDate || ev.startDate) >= todayIso)
+    .sort((a, b) => a.startDate.localeCompare(b.startDate))
+    .slice(0, 4);
+
+  const upcomingHtml = `
+    <div class="upcoming-events-strip">
+      <div class="upcoming-events-head">
+        <h3>🗓️ Prochains grands événements</h3>
+        ${
+          state.role === 'bureau'
+            ? `<button type="button" class="btn btn-primary btn-sm" id="btn-new-event">+ Nouvel événement</button>`
+            : ''
+        }
+      </div>
+      ${
+        upcoming.length === 0
+          ? `<div style="font-size:0.82rem;color:var(--text-muted);">Aucun événement programmé pour le moment.${state.role === 'bureau' ? ' Cliquez sur <strong>+ Nouvel événement</strong> pour ajouter la Coupe de France, la Coupe Junior, vos réunions…' : ''}</div>`
+          : `<div class="upcoming-events-list">
+              ${upcoming
+                .map((ev) => {
+                  const cat = EVENT_CATEGORIES[ev.category] || EVENT_CATEGORIES.club;
+                  return `
+                    <button type="button" class="upcoming-event-card" data-open-event="${ev.id}">
+                      <span class="upcoming-event-date">${cat.icon} ${formatEventDateRange(ev)}</span>
+                      <span class="upcoming-event-title">${escapeHtml(ev.title)}</span>
+                      <span class="upcoming-event-meta">${escapeHtml(cat.label)}${ev.location ? ' · ' + escapeHtml(ev.location) : ''}</span>
+                    </button>
+                  `;
+                })
+                .join('')}
+            </div>`
+      }
+    </div>
+  `;
+
   // Grouper les tâches par date limite ISO
-  const byDate = new Map();
+  const tasksByDate = new Map();
   let undatedCount = 0;
   tasks.forEach((t) => {
     if (!t.deadline) {
       undatedCount++;
       return;
     }
-    if (!byDate.has(t.deadline)) byDate.set(t.deadline, []);
-    byDate.get(t.deadline).push(t);
+    if (!tasksByDate.has(t.deadline)) tasksByDate.set(t.deadline, []);
+    tasksByDate.get(t.deadline).push(t);
   });
 
   const monthLabel = firstOfMonth.toLocaleDateString('fr-FR', {
@@ -771,15 +837,38 @@ function renderCalendarView(tasks) {
 
     const isOther = cm !== month;
     const isToday = iso === todayIso;
-    const dayTasks = byDate.get(iso) || [];
+    const dayTasks = state.calendarShowDeadlines ? tasksByDate.get(iso) || [] : [];
+    const dayEvents = state.calendarShowEvents
+      ? visibleEvents.filter((ev) => {
+          const end = ev.endDate || ev.startDate;
+          return iso >= ev.startDate && iso <= end;
+        })
+      : [];
 
-    const eventsHtml = [];
-    if (cdfrIso && iso === cdfrIso) {
-      eventsHtml.push(
-        `<div class="calendar-event calendar-event-cdfr" title="Coupe de France de Robotique">🏆 Coupe de France</div>`
+    const itemsHtml = [];
+
+    // 1. Événements du club (bandeaux pleins)
+    dayEvents.forEach((ev) => {
+      const cat = EVENT_CATEGORIES[ev.category] || EVENT_CATEGORIES.club;
+      const catClass = ev.bureauOnly ? 'bureau' : ev.category;
+      itemsHtml.push(
+        `<button type="button" class="calendar-event calendar-event-club-${catClass}" data-open-event="${ev.id}" title="${escapeHtml(ev.title)} (${formatEventDateRange(ev)}${ev.location ? ' — ' + escapeHtml(ev.location) : ''})">${cat.icon} ${escapeHtml(ev.title)}</button>`
+      );
+    });
+
+    // Marqueur CDFR automatique si aucun événement ne couvre déjà la date CDFR
+    if (
+      state.calendarShowEvents &&
+      cdfrIso &&
+      iso === cdfrIso &&
+      !dayEvents.some((ev) => ev.title.toLowerCase().includes('coupe de france'))
+    ) {
+      itemsHtml.push(
+        `<div class="calendar-event calendar-event-cdfr" title="Date cible Coupe de France de Robotique">🏆 Coupe de France</div>`
       );
     }
 
+    // 2. Deadlines des tâches
     dayTasks.forEach((t) => {
       const pole = getPoleInfo(t.pole);
       let cls = 'calendar-event-ok';
@@ -789,14 +878,14 @@ function renderCalendarView(tasks) {
         if (dlCls === 'deadline-overdue') cls = 'calendar-event-overdue';
         else if (dlCls === 'deadline-soon') cls = 'calendar-event-soon';
       }
-      eventsHtml.push(
-        `<button type="button" class="calendar-event ${cls}" data-open-task="${t.id}" title="${escapeHtml(t.title)} (${escapeHtml(t.status)}${t.responsibles ? ' — ' + escapeHtml(t.responsibles) : ''})">${pole.icon} ${escapeHtml(t.title)}</button>`
+      itemsHtml.push(
+        `<button type="button" class="calendar-event ${cls}" data-open-task="${t.id}" title="Deadline : ${escapeHtml(t.title)} (${escapeHtml(t.status)}${t.responsibles ? ' — ' + escapeHtml(t.responsibles) : ''})">📌 ${pole.icon} ${escapeHtml(t.title)}</button>`
       );
     });
 
     const addBtn =
       state.role === 'bureau'
-        ? `<button type="button" class="calendar-add-btn" data-calendar-add="${iso}" title="Ajouter une tâche pour le ${formatDateFr(iso)}">+</button>`
+        ? `<button type="button" class="calendar-add-btn" data-calendar-add-event="${iso}" title="Ajouter un événement le ${formatDateFr(iso)}">+</button>`
         : '';
 
     cellsHtml += `
@@ -805,12 +894,13 @@ function renderCalendarView(tasks) {
           <span class="calendar-day-num">${cd}</span>
           ${addBtn}
         </div>
-        <div class="calendar-events">${eventsHtml.join('')}</div>
+        <div class="calendar-events">${itemsHtml.join('')}</div>
       </div>
     `;
   }
 
   container.innerHTML = `
+    ${upcomingHtml}
     <div class="calendar-shell">
       <div class="calendar-header">
         <h2 class="calendar-title">📆 ${escapeHtml(monthLabel)}</h2>
@@ -825,23 +915,37 @@ function renderCalendarView(tasks) {
           <button type="button" class="btn btn-ghost btn-sm" id="btn-cal-next">Suivant ▶</button>
         </div>
       </div>
+      <div class="calendar-controls-bar">
+        <div class="calendar-toggles">
+          <label class="checkbox-inline">
+            <input type="checkbox" id="toggle-cal-events" ${state.calendarShowEvents ? 'checked' : ''} />
+            <span>🏆 Événements du club (${visibleEvents.length})</span>
+          </label>
+          <label class="checkbox-inline">
+            <input type="checkbox" id="toggle-cal-deadlines" ${state.calendarShowDeadlines ? 'checked' : ''} />
+            <span>📌 Deadlines des tâches</span>
+          </label>
+        </div>
+        <div style="font-size:0.76rem;color:var(--text-muted);">
+          ${
+            undatedCount > 0
+              ? `<span>${undatedCount} tâche(s) sans deadline</span>`
+              : '<span>Toutes les tâches ont une deadline</span>'
+          }
+        </div>
+      </div>
       <div class="calendar-weekdays">
         ${weekdays.map((d) => `<div class="calendar-weekday">${d}</div>`).join('')}
       </div>
       <div class="calendar-grid">${cellsHtml}</div>
       <div class="calendar-legend">
         <div class="calendar-legend-items">
-          <span><span class="badge status-termine">Terminé</span></span>
-          <span><span class="badge prio-urgente">En retard</span></span>
-          <span><span class="badge prio-haute">≤ 14 jours</span></span>
-          <span><span class="badge prio-moyenne">À venir</span></span>
-        </div>
-        <div>
-          ${
-            undatedCount > 0
-              ? `<span>📌 ${undatedCount} tâche(s) sans deadline (visibles dans Tableau / Deadlines)</span>`
-              : '<span>Toutes les tâches affichées ont une deadline.</span>'
-          }
+          <span>🏆 Compétition</span>
+          <span>🗓️ Réunion</span>
+          <span>🧪 Tests</span>
+          <span>🎪 Démo/Club</span>
+          ${state.role === 'bureau' ? '<span>🔑 Bureau privé</span>' : ''}
+          <span>📌 Deadline tâche</span>
         </div>
       </div>
     </div>
@@ -880,6 +984,18 @@ function renderCalendarView(tasks) {
       }
     });
   }
+  const btnNewEvent = $('#btn-new-event');
+  if (btnNewEvent) {
+    btnNewEvent.addEventListener('click', () => openEventModal(null));
+  }
+  $('#toggle-cal-events').addEventListener('change', (e) => {
+    state.calendarShowEvents = e.target.checked;
+    renderAll();
+  });
+  $('#toggle-cal-deadlines').addEventListener('change', (e) => {
+    state.calendarShowDeadlines = e.target.checked;
+    renderAll();
+  });
 }
 
 // ==================== RENDERING: PEOPLE VIEW ====================
@@ -1142,6 +1258,59 @@ function openTaskModal(taskId = null, prefillDeadline = '') {
   openModal('modal-task');
 }
 
+function openEventModal(eventId = null, prefillDate = '') {
+  const isNew = !eventId;
+  const isBureau = state.role === 'bureau';
+  const defaultCat = state.activePole === 'bureau' ? 'bureau' : 'competition';
+  const ev = isNew
+    ? {
+        id: '',
+        title: '',
+        startDate: prefillDate || toIsoDate(state.calendarYear, state.calendarMonth, 1),
+        endDate: prefillDate || '',
+        category: defaultCat,
+        location: '',
+        description: '',
+        bureauOnly: defaultCat === 'bureau',
+      }
+    : state.events.find((e) => e.id === eventId);
+
+  if (!ev) return;
+
+  $('#modal-event-title').textContent = isNew
+    ? 'Nouvel événement'
+    : isBureau
+      ? "Modifier l'événement (Bureau)"
+      : "Détails de l'événement";
+
+  $('#event-id').value = ev.id;
+  $('#event-title').value = ev.title;
+  $('#event-category').value = ev.category;
+  $('#event-location').value = ev.location || '';
+  $('#event-start-date').value = ev.startDate || '';
+  $('#event-end-date').value = ev.endDate && ev.endDate !== ev.startDate ? ev.endDate : '';
+  $('#event-description').value = ev.description || '';
+  $('#event-bureau-only').checked = Boolean(ev.bureauOnly || ev.category === 'bureau');
+
+  [
+    '#event-title',
+    '#event-category',
+    '#event-location',
+    '#event-start-date',
+    '#event-end-date',
+    '#event-description',
+    '#event-bureau-only',
+  ].forEach((sel) => {
+    $(sel).disabled = !isBureau;
+  });
+
+  $('#event-private-wrap').classList.toggle('hidden', !isBureau);
+  $('#btn-save-event').classList.toggle('hidden', !isBureau);
+  $('#btn-delete-event').classList.toggle('hidden', isNew || !isBureau);
+
+  openModal('modal-event');
+}
+
 // ==================== EXPORT / IMPORT ====================
 function downloadFile(filename, content, mimeType) {
   const blob = new Blob([content], { type: mimeType });
@@ -1303,6 +1472,7 @@ function bindEvents() {
     await Storage.logout();
     state.role = null;
     state.tasks = [];
+    state.events = [];
     renderAll();
     showToast('Déconnecté', 'info');
   });
@@ -1391,10 +1561,16 @@ function bindEvents() {
   });
 
   viewContainer.addEventListener('click', (e) => {
-    const calAddBtn = e.target.closest('[data-calendar-add]');
-    if (calAddBtn) {
+    const calAddEventBtn = e.target.closest('[data-calendar-add-event]');
+    if (calAddEventBtn) {
       e.stopPropagation();
-      openTaskModal(null, calAddBtn.dataset.calendarAdd);
+      openEventModal(null, calAddEventBtn.dataset.calendarAddEvent);
+      return;
+    }
+    const eventTrigger = e.target.closest('[data-open-event]');
+    if (eventTrigger) {
+      e.stopPropagation();
+      openEventModal(eventTrigger.dataset.openEvent);
       return;
     }
     const personBtn = e.target.closest('[data-select-person]');
@@ -1493,6 +1669,67 @@ function bindEvents() {
     }
   });
 
+  // Event form save (Bureau)
+  $('#event-category').addEventListener('change', (e) => {
+    if (e.target.value === 'bureau') {
+      $('#event-bureau-only').checked = true;
+    }
+  });
+
+  $('#form-event').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = $('#event-id').value;
+    const isNew = !id;
+    const startDate = $('#event-start-date').value;
+    const endDateRaw = $('#event-end-date').value;
+    const endDate = endDateRaw && endDateRaw >= startDate ? endDateRaw : startDate;
+    const category = $('#event-category').value;
+    const bureauOnly = $('#event-bureau-only').checked || category === 'bureau';
+
+    const payload = {
+      id: isNew ? `ev-${Date.now()}` : id,
+      title: $('#event-title').value.trim(),
+      startDate,
+      endDate,
+      category,
+      location: $('#event-location').value.trim(),
+      description: $('#event-description').value.trim(),
+      bureauOnly,
+    };
+
+    try {
+      if (isNew) {
+        await Storage.createEvent(payload, state.role);
+        state.events.push(payload);
+        showToast('Événement ajouté au calendrier', 'success');
+      } else {
+        await Storage.updateEvent(id, payload, state.role);
+        const idx = state.events.findIndex((ev) => ev.id === id);
+        if (idx !== -1) state.events[idx] = payload;
+        showToast('Événement mis à jour', 'success');
+      }
+      closeModal('modal-event');
+      renderAll();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  $('#btn-delete-event').addEventListener('click', async () => {
+    const id = $('#event-id').value;
+    if (!id) return;
+    if (!confirm('Supprimer cet événement du calendrier ?')) return;
+    try {
+      await Storage.deleteEvent(id, state.role);
+      state.events = state.events.filter((ev) => ev.id !== id);
+      closeModal('modal-event');
+      renderAll();
+      showToast('Événement supprimé', 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
   // Edit CDFR date (Bureau)
   $('#btn-edit-cdfr-date').addEventListener('click', () => {
     $('#input-cdfr-date').value = state.settings.competitionDate || '';
@@ -1549,8 +1786,14 @@ function bindEvents() {
 
 // ==================== BOOTSTRAP ====================
 async function loadProtectedData() {
-  state.settings = await Storage.loadSettings();
-  state.tasks = await Storage.loadTasks();
+  const [settings, tasks, events] = await Promise.all([
+    Storage.loadSettings(),
+    Storage.loadTasks(),
+    Storage.loadEvents(),
+  ]);
+  state.settings = settings;
+  state.tasks = tasks;
+  state.events = events;
 }
 
 async function init() {

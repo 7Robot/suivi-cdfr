@@ -113,3 +113,34 @@ create trigger trg_enforce_member_update_limits
   before update on public.cdfr_tasks
   for each row
   execute function public.enforce_member_update_limits();
+
+-- ==================== ÉVÉNEMENTS DU CALENDRIER ====================
+create table if not exists public.cdfr_events (
+  id text primary key,
+  title text not null,
+  start_date date not null,
+  end_date date,
+  category text not null default 'competition',
+  location text not null default '',
+  description text not null default '',
+  bureau_only boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+grant select, insert, update, delete on public.cdfr_events to authenticated;
+alter table public.cdfr_events enable row level security;
+
+drop policy if exists "Club: lecture événements" on public.cdfr_events;
+drop policy if exists "Bureau: accès complet événements" on public.cdfr_events;
+
+create policy "Club: lecture événements"
+  on public.cdfr_events for select
+  using (
+    (auth.jwt() ->> 'email') = 'bureau@7robot.fr'
+    or ((auth.jwt() ->> 'email') = 'membre@7robot.fr' and bureau_only = false)
+  );
+
+create policy "Bureau: accès complet événements"
+  on public.cdfr_events for all
+  using ((auth.jwt() ->> 'email') = 'bureau@7robot.fr')
+  with check ((auth.jwt() ->> 'email') = 'bureau@7robot.fr');

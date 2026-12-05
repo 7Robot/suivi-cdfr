@@ -55,6 +55,32 @@ function toDbTask(task) {
   };
 }
 
+function normalizeEventFromDb(row) {
+  return {
+    id: row.id,
+    title: row.title || '',
+    startDate: row.start_date || '',
+    endDate: row.end_date || row.start_date || '',
+    category: row.category || 'competition',
+    location: row.location || '',
+    description: row.description || '',
+    bureauOnly: Boolean(row.bureau_only),
+  };
+}
+
+function toDbEvent(ev) {
+  return {
+    id: ev.id,
+    title: ev.title,
+    start_date: ev.startDate,
+    end_date: ev.endDate || ev.startDate,
+    category: ev.category || 'competition',
+    location: ev.location || '',
+    description: ev.description || '',
+    bureau_only: Boolean(ev.bureauOnly || ev.category === 'bureau'),
+  };
+}
+
 export const Storage = {
   isCloudMode() {
     return isSupabaseEnabled;
@@ -214,5 +240,51 @@ export const Storage = {
         .insert(tasks.map(toDbTask));
       if (insErr) throw insErr;
     }
+  },
+
+  async loadEvents() {
+    if (!isSupabaseEnabled) return [];
+    const sb = await getSupabase();
+    const { data, error } = await sb
+      .from('cdfr_events')
+      .select('*')
+      .order('start_date', { ascending: true });
+    if (error) {
+      // Si la table cdfr_events n'est pas encore créée, ne bloque pas le site
+      console.warn('cdfr_events non disponible:', error.message);
+      return [];
+    }
+    return (data || []).map(normalizeEventFromDb);
+  },
+
+  async createEvent(ev, role) {
+    if (role !== 'bureau') {
+      throw new Error('Seul le Bureau peut créer un événement.');
+    }
+    const sb = await getSupabase();
+    const { error } = await sb.from('cdfr_events').insert(toDbEvent(ev));
+    if (error) throw error;
+    return ev;
+  },
+
+  async updateEvent(eventId, ev, role) {
+    if (role !== 'bureau') {
+      throw new Error('Seul le Bureau peut modifier un événement.');
+    }
+    const sb = await getSupabase();
+    const { error } = await sb
+      .from('cdfr_events')
+      .update(toDbEvent({ ...ev, id: eventId }))
+      .eq('id', eventId);
+    if (error) throw error;
+  },
+
+  async deleteEvent(eventId, role) {
+    if (role !== 'bureau') {
+      throw new Error('Seul le Bureau peut supprimer un événement.');
+    }
+    const sb = await getSupabase();
+    const { error } = await sb.from('cdfr_events').delete().eq('id', eventId);
+    if (error) throw error;
   },
 };
