@@ -36,6 +36,10 @@ values (1, '2027-05-12')
 on conflict (id) do nothing;
 
 -- ==================== SÉCURITÉ STRICTE (ROW LEVEL SECURITY) ====================
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.cdfr_tasks to authenticated;
+grant select, insert, update, delete on public.cdfr_settings to authenticated;
+
 alter table public.cdfr_tasks enable row level security;
 alter table public.cdfr_settings enable row level security;
 
