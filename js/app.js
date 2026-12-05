@@ -856,18 +856,6 @@ function renderCalendarView(tasks) {
       );
     });
 
-    // Marqueur CDFR automatique si aucun événement ne couvre déjà la date CDFR
-    if (
-      state.calendarShowEvents &&
-      cdfrIso &&
-      iso === cdfrIso &&
-      !dayEvents.some((ev) => ev.title.toLowerCase().includes('coupe de france'))
-    ) {
-      itemsHtml.push(
-        `<div class="calendar-event calendar-event-cdfr" title="Date cible Coupe de France de Robotique">🏆 Coupe de France</div>`
-      );
-    }
-
     // 2. Deadlines des tâches
     dayTasks.forEach((t) => {
       const pole = getPoleInfo(t.pole);

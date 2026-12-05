@@ -27,12 +27,12 @@ create table if not exists public.cdfr_tasks (
 
 create table if not exists public.cdfr_settings (
   id int primary key default 1 check (id = 1),
-  competition_date date not null default '2027-05-12',
+  competition_date date not null default '2027-05-05',
   member_statuses jsonb not null default '{}'::jsonb
 );
 
 insert into public.cdfr_settings (id, competition_date)
-values (1, '2027-05-12')
+values (1, '2027-05-05')
 on conflict (id) do nothing;
 
 -- ==================== SÉCURITÉ STRICTE (ROW LEVEL SECURITY) ====================

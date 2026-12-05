@@ -10,7 +10,7 @@
 export const APP_CONFIG = {
   clubName: '7robot',
   season: '2026-2027',
-  defaultCompetitionDate: '2027-05-12',
+  defaultCompetitionDate: '2027-05-05',
 
   // --- Supabase (obligatoire pour le déploiement public sécurisé) ---
   // La clé "anon public" est prévue pour être publique : la sécurité repose
