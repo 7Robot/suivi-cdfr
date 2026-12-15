@@ -1,0 +1,1806 @@
+// =============================================================================
+// Application principale — 7robot Suivi CDFR
+// =============================================================================
+import { APP_CONFIG } from './config.js';
+import { BUREAU_THEMES, POLES, STATUSES, TECH_THEMES } from './initial-data.js';
+import { Storage } from './storage.js';
+
+const nowInit = new Date();
+const state = {
+  role: null, // null (non connecté) | 'membre' | 'bureau'
+  tasks: [],
+  events: [],
+  settings: {
+    competitionDate: APP_CONFIG.defaultCompetitionDate,
+    memberStatuses: {},
+  },
+  activePole: 'all',
+  activeView: 'table', // 'table' | 'kanban' | 'deadlines' | 'calendar' | 'people'
+  calendarYear: nowInit.getFullYear(),
+  calendarMonth: nowInit.getMonth(), // 0..11
+  calendarShowEvents: true,
+  calendarShowDeadlines: true,
+  filters: {
+    search: '',
+    theme: '',
+    status: '',
+    priority: '',
+    person: '',
+    personRole: 'all', // 'all' | 'responsible' | 'referent'
+  },
+};
+
+// ==================== DOM HELPERS ====================
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function showToast(message, type = 'info') {
+  const container = $('#toast-container');
+  const el = document.createElement('div');
+  el.className = `toast toast-${type}`;
+  el.textContent = message;
+  container.appendChild(el);
+  setTimeout(() => el.remove(), 3200);
+}
+
+function openModal(id) {
+  $(`#${id}`).classList.remove('hidden');
+}
+
+function closeModal(id) {
+  $(`#${id}`).classList.add('hidden');
+}
+
+// ==================== DATE & BADGE HELPERS ====================
+function getDaysUntil(dateStr) {
+  if (!dateStr) return null;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const target = new Date(y, m - 1, d);
+  return Math.round((target - today) / (1000 * 60 * 60 * 24));
+}
+
+function formatDateFr(dateStr) {
+  if (!dateStr) return '';
+  const [y, m, d] = dateStr.split('-');
+  if (!y || !m || !d) return dateStr;
+  return `${d}/${m}/${y}`;
+}
+
+function getDeadlineClass(task) {
+  if (!task.deadline) return 'deadline-empty';
+  if (task.status === 'Terminé') return 'deadline-ok';
+  const days = getDaysUntil(task.deadline);
+  if (days < 0) return 'deadline-overdue';
+  if (days <= 14) return 'deadline-soon';
+  return 'deadline-ok';
+}
+
+function getThemeClass(theme) {
+  if (theme === 'Méca') return 'theme-meca';
+  if (theme === 'Élec') return 'theme-elec';
+  if (theme === 'Code') return 'theme-code';
+  if (theme === 'Tréso / Sponsors') return 'theme-treso';
+  if (theme === 'Achats / Logistique') return 'theme-achats';
+  if (theme === 'Com / Goodies') return 'theme-com';
+  return 'theme-admin';
+}
+
+function getThemesForPole(pole) {
+  return pole === 'bureau' ? BUREAU_THEMES : TECH_THEMES;
+}
+
+function populateThemeFilter() {
+  const select = $('#filter-theme');
+  const current = state.filters.theme;
+  const themes = getThemesForPole(state.activePole);
+  select.innerHTML = '<option value="">Tous les thèmes</option>';
+  themes.forEach((th) => {
+    const opt = document.createElement('option');
+    opt.value = th;
+    opt.textContent = th;
+    select.appendChild(opt);
+  });
+  if (themes.includes(current)) {
+    select.value = current;
+  } else {
+    state.filters.theme = '';
+    select.value = '';
+  }
+}
+
+function populateTaskThemeOptions(pole, selectedTheme = '') {
+  const select = $('#task-theme');
+  const themes = getThemesForPole(pole);
+  select.innerHTML = '';
+  themes.forEach((th) => {
+    const opt = document.createElement('option');
+    opt.value = th;
+    opt.textContent = th;
+    select.appendChild(opt);
+  });
+  select.value = themes.includes(selectedTheme) ? selectedTheme : themes[0];
+}
+
+function getPriorityClass(prio) {
+  if (prio === 'Urgente') return 'prio-urgente';
+  if (prio === 'Haute') return 'prio-haute';
+  if (prio === 'Moyenne') return 'prio-moyenne';
+  return 'prio-basse';
+}
+
+function getStatusClass(status) {
+  if (status === 'Terminé') return 'status-termine';
+  if (status === 'En cours') return 'status-en-cours';
+  if (status === 'En attente') return 'status-en-attente';
+  return 'status-a-faire';
+}
+
+function getPoleInfo(poleId) {
+  return POLES.find((p) => p.id === poleId) || POLES[0];
+}
+
+function extractNames(raw) {
+  if (!raw) return [];
+  return raw
+    .split(/[,/]|\bet\b/i)
+    .map((s) => s.replaceAll('?', '').trim())
+    .filter((s) => s.length > 1);
+}
+
+function taskMatchesPerson(task, personName, personRole = 'all') {
+  const target = personName.toLowerCase();
+  const inResp = extractNames(task.responsibles).some(
+    (n) => n.toLowerCase() === target
+  );
+  const inRef = extractNames(task.referent2A).some(
+    (n) => n.toLowerCase() === target
+  );
+  if (personRole === 'responsible') return inResp;
+  if (personRole === 'referent') return inRef;
+  return inResp || inRef;
+}
+
+const MEMBER_STATUS_META = {
+  actif: { label: 'Actif', icon: '🟢' },
+  'en-attente': { label: 'En attente', icon: '🟠' },
+  inactif: { label: 'Inactif', icon: '⚫' },
+};
+
+function getMemberStatus(name) {
+  if (!name) return 'actif';
+  const statuses = state.settings.memberStatuses || {};
+  const direct = statuses[name];
+  if (direct && MEMBER_STATUS_META[direct]) return direct;
+  const key = Object.keys(statuses).find(
+    (k) => k.toLowerCase() === name.toLowerCase()
+  );
+  return key && MEMBER_STATUS_META[statuses[key]] ? statuses[key] : 'actif';
+}
+
+function renderMemberStatusControl(name) {
+  const status = getMemberStatus(name);
+  if (state.role === 'bureau') {
+    const opts = Object.entries(MEMBER_STATUS_META)
+      .map(
+        ([val, meta]) =>
+          `<option value="${val}" ${status === val ? 'selected' : ''}>${meta.icon} ${meta.label}</option>`
+      )
+      .join('');
+    return `<select class="member-status-select" data-member-status="${escapeHtml(name)}" title="Changer le statut de présence (Bureau)">${opts}</select>`;
+  }
+  const meta = MEMBER_STATUS_META[status];
+  return `<span class="member-status-badge member-status-${status}">${meta.icon} ${meta.label}</span>`;
+}
+
+function renderPersonChips(raw) {
+  const names = extractNames(raw);
+  if (names.length === 0) return '<span style="opacity:0.4">—</span>';
+  return names
+    .map((name) => {
+      const status = getMemberStatus(name);
+      const prefix =
+        status === 'en-attente' ? '🟠 ' : status === 'inactif' ? '⚫ ' : '';
+      const statusTitle =
+        status === 'en-attente'
+          ? ' (En attente de confirmation)'
+          : status === 'inactif'
+            ? ' (Inactif)'
+            : '';
+      return `<button type="button" class="person-chip member-${status}" data-select-person="${escapeHtml(name)}" title="Voir toutes les tâches de ${escapeHtml(name)}${statusTitle}">${prefix}${escapeHtml(name)}</button>`;
+    })
+    .join('');
+}
+
+// ==================== FILTERING ====================
+function getFilteredTasks() {
+  const q = state.filters.search.trim().toLowerCase();
+  return state.tasks.filter((t) => {
+    if (state.activePole === 'all') {
+      if (t.pole === 'bureau') return false;
+    } else if (t.pole !== state.activePole) {
+      return false;
+    }
+    if (state.filters.theme && t.theme !== state.filters.theme) return false;
+    if (state.filters.status && t.status !== state.filters.status) return false;
+    if (state.filters.priority && t.priority !== state.filters.priority) return false;
+    if (state.filters.person) {
+      if (!taskMatchesPerson(t, state.filters.person, state.filters.personRole)) {
+        return false;
+      }
+    }
+    if (q) {
+      const hay = [
+        t.title,
+        t.responsibles,
+        t.referent2A,
+        t.deliverable,
+        t.remarks,
+        t.theme,
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function populatePersonFilter() {
+  const select = $('#filter-person');
+  const current = state.filters.person || select.value;
+  const names = new Set();
+
+  state.tasks.forEach((t) => {
+    extractNames(t.responsibles).forEach((name) => names.add(name));
+    extractNames(t.referent2A).forEach((name) => names.add(name));
+  });
+
+  const sorted = Array.from(names).sort((a, b) => a.localeCompare(b, 'fr'));
+  select.innerHTML = '<option value="">Tous les membres</option>';
+  sorted.forEach((name) => {
+    const opt = document.createElement('option');
+    opt.value = name;
+    opt.textContent = name;
+    select.appendChild(opt);
+  });
+  if (sorted.includes(current)) select.value = current;
+
+  $('#filter-person-role').classList.toggle('hidden', !state.filters.person);
+}
+
+function renderPersonBanner(filteredTasks) {
+  const banner = $('#person-banner');
+  const person = state.filters.person;
+  if (!person) {
+    banner.classList.add('hidden');
+    return;
+  }
+
+  const respCount = filteredTasks.filter((t) =>
+    taskMatchesPerson(t, person, 'responsible')
+  ).length;
+  const refCount = filteredTasks.filter((t) =>
+    taskMatchesPerson(t, person, 'referent')
+  ).length;
+  const doneCount = filteredTasks.filter((t) => t.status === 'Terminé').length;
+  const initials = person.slice(0, 2).toUpperCase();
+
+  banner.classList.remove('hidden');
+  banner.innerHTML = `
+    <div class="person-banner-left">
+      <div class="person-avatar">${escapeHtml(initials)}</div>
+      <div>
+        <div class="person-banner-title">
+          Tâches de ${escapeHtml(person)} (${filteredTasks.length})
+          ${renderMemberStatusControl(person)}
+        </div>
+        <div class="person-banner-sub">
+          Responsable sur <strong>${respCount}</strong> · Référent 2A sur <strong>${refCount}</strong> · Terminées : <strong>${doneCount}/${filteredTasks.length}</strong>
+        </div>
+      </div>
+    </div>
+    <button type="button" class="btn btn-ghost btn-sm" id="btn-clear-person">✕ Afficher tout le club</button>
+  `;
+
+  const bannerSelect = banner.querySelector('[data-member-status]');
+  if (bannerSelect) {
+    bannerSelect.addEventListener('change', (e) => {
+      handleMemberStatusChange(e.target.dataset.memberStatus, e.target.value);
+    });
+  }
+
+  $('#btn-clear-person').addEventListener('click', () => {
+    state.filters.person = '';
+    state.filters.personRole = 'all';
+    $('#filter-person').value = '';
+    $('#filter-person-role').value = 'all';
+    renderAll();
+  });
+}
+
+// ==================== RENDERING: HEADER, ROLE & KPIS ====================
+function showAuthGate() {
+  $('#app-shell').classList.add('hidden');
+  $('#auth-gate').classList.remove('hidden');
+  $('#view-container').innerHTML = '';
+
+  const warn = $('#gate-setup-warning');
+  if (!Storage.isCloudMode()) {
+    warn.innerHTML =
+      '⚙️ <strong>Configuration requise :</strong> renseignez <code>supabaseUrl</code> et <code>supabaseAnonKey</code> dans <code>js/config.js</code> (voir <code>README.md</code>).';
+    warn.classList.remove('hidden');
+  } else {
+    warn.classList.add('hidden');
+  }
+}
+
+function showAppShell() {
+  $('#auth-gate').classList.add('hidden');
+  $('#app-shell').classList.remove('hidden');
+}
+
+function renderRoleUI() {
+  if (!state.role) {
+    showAuthGate();
+    return;
+  }
+  showAppShell();
+
+  const badge = $('#role-badge');
+  const banner = $('#role-banner-text');
+
+  badge.className = `role-badge role-${state.role}`;
+
+  if (state.role === 'bureau') {
+    badge.textContent = '🔑 Bureau';
+    banner.innerHTML =
+      'Connecté en tant que <strong>Bureau</strong> : accès complet (modification des <strong>deadlines</strong>, création/suppression de tâches, statuts des membres).';
+  } else {
+    badge.textContent = '🛠️ Membre';
+    banner.innerHTML =
+      'Connecté en tant que <strong>Membre</strong> : vous pouvez mettre à jour les <strong>statuts</strong> et <strong>remarques</strong>. Les <strong>deadlines</strong> restent verrouillées 🔒 pour le Bureau.';
+  }
+
+  $$('.bureau-only').forEach((el) => {
+    el.classList.toggle('hidden', state.role !== 'bureau');
+  });
+
+  const syncBadge = $('#sync-badge');
+  syncBadge.textContent = '☁️ Supabase sécurisé';
+  syncBadge.classList.add('online');
+}
+
+function renderCountdown() {
+  const days = getDaysUntil(state.settings.competitionDate);
+  const el = $('#countdown-text');
+  if (days === null) {
+    el.textContent = 'Date CDFR non définie';
+  } else if (days > 0) {
+    el.textContent = `CDFR dans J-${days} (${formatDateFr(state.settings.competitionDate)})`;
+  } else if (days === 0) {
+    el.textContent = "C'est le jour J de la CDFR !";
+  } else {
+    el.textContent = `CDFR passée (${formatDateFr(state.settings.competitionDate)})`;
+  }
+}
+
+function renderKPIs(tasks) {
+  const total = tasks.length;
+  const inProgress = tasks.filter((t) => t.status === 'En cours').length;
+  const todo = tasks.filter((t) => t.status === 'À faire').length;
+  const waiting = tasks.filter((t) => t.status === 'En attente').length;
+  const done = tasks.filter((t) => t.status === 'Terminé').length;
+  const pct = total ? Math.round((done / total) * 100) : 0;
+
+  const rp = tasks.filter((t) => t.pole === 'robot-principal').length;
+  const pamis = tasks.filter((t) => t.pole === 'pamis').length;
+  const zdc = tasks.filter((t) => t.pole === 'zone-de-calcul').length;
+
+  let overdue = 0;
+  let soon = 0;
+  tasks.forEach((t) => {
+    if (t.status === 'Terminé' || !t.deadline) return;
+    const d = getDaysUntil(t.deadline);
+    if (d < 0) overdue++;
+    else if (d <= 14) soon++;
+  });
+
+  $('#kpi-total').textContent = total;
+  if (state.activePole === 'bureau') {
+    const treso = tasks.filter((t) => t.theme === 'Tréso / Sponsors').length;
+    const achats = tasks.filter((t) => t.theme === 'Achats / Logistique').length;
+    const com = tasks.filter((t) => t.theme === 'Com / Goodies').length;
+    const admin = tasks.filter((t) => t.theme === 'Admin / Inscriptions').length;
+    $('#kpi-breakdown').textContent = `Tréso: ${treso} · Achats: ${achats} · Com: ${com} · Admin: ${admin}`;
+  } else {
+    $('#kpi-breakdown').textContent = `RP: ${rp} · PAMIs: ${pamis} · ZdC: ${zdc}`;
+  }
+  $('#kpi-in-progress').textContent = inProgress;
+  $('#kpi-todo-waiting').textContent = `${todo} à faire · ${waiting} en attente`;
+  $('#kpi-completion').textContent = `${pct}%`;
+  $('#kpi-progress-fill').style.width = `${pct}%`;
+  $('#kpi-deadlines').textContent = overdue + soon;
+  $('#kpi-deadlines-sub').textContent =
+    overdue > 0
+      ? `${overdue} en retard · ${soon} sous 14j`
+      : `${soon} échéance(s) sous 14 jours`;
+}
+
+// ==================== RENDERING: TABLE VIEW ====================
+function renderDeadlineCell(task) {
+  if (state.role === 'bureau') {
+    return `<input type="date" class="inline-date-input" data-inline-deadline="${task.id}" value="${escapeHtml(task.deadline || '')}" title="Modifier la deadline (Bureau)" />`;
+  }
+  if (!task.deadline) {
+    return `<span class="deadline-empty" title="Seul le Bureau peut définir une deadline">🔒 Non définie</span>`;
+  }
+  const cls = getDeadlineClass(task);
+  const days = getDaysUntil(task.deadline);
+  let suffix = '';
+  if (task.status !== 'Terminé' && days !== null) {
+    if (days < 0) suffix = ` (${Math.abs(days)}j retard)`;
+    else if (days <= 14) suffix = ` (J-${days})`;
+  }
+  return `<span class="deadline-badge ${cls}" title="Deadline verrouillée (Bureau uniquement)">🔒 ${formatDateFr(task.deadline)}${suffix}</span>`;
+}
+
+function renderStatusCell(task) {
+  if (state.role === 'membre' || state.role === 'bureau') {
+    const options = STATUSES.map(
+      (s) =>
+        `<option value="${s}" ${task.status === s ? 'selected' : ''}>${s}</option>`
+    ).join('');
+    return `<select class="inline-status-select" data-inline-status="${task.id}" aria-label="Statut de ${escapeHtml(task.title)}">${options}</select>`;
+  }
+  return `<span class="badge ${getStatusClass(task.status)}">${escapeHtml(task.status)}</span>`;
+}
+
+function renderTableView(tasks) {
+  const container = $('#view-container');
+  const polesToShow =
+    state.activePole === 'all'
+      ? POLES.filter((p) => !p.bureauOnly)
+      : POLES.filter((p) => p.id === state.activePole);
+
+  let html = '';
+  let renderedCount = 0;
+
+  polesToShow.forEach((pole) => {
+    const poleTasks = tasks.filter((t) => t.pole === pole.id);
+    if (poleTasks.length === 0 && state.activePole === 'all') return;
+    renderedCount += poleTasks.length;
+
+    const doneCount = poleTasks.filter((t) => t.status === 'Terminé').length;
+    const pct = poleTasks.length
+      ? Math.round((doneCount / poleTasks.length) * 100)
+      : 0;
+
+    const rowsHtml = poleTasks
+      .map((t) => {
+        const canEditRemarks = state.role === 'membre' || state.role === 'bureau';
+        const remarksContent = t.remarks
+          ? escapeHtml(t.remarks)
+          : '<span style="opacity:0.45">+ Ajouter une remarque</span>';
+
+        return `
+          <tr data-task-row="${t.id}">
+            <td><span class="badge ${getThemeClass(t.theme)}">${escapeHtml(t.theme)}</span></td>
+            <td class="task-title-cell">
+              ${escapeHtml(t.title)}
+              ${t.deliverable ? `<span class="task-deliverable-sub">🎯 ${escapeHtml(t.deliverable)}</span>` : ''}
+            </td>
+            <td>${renderPersonChips(t.responsibles)}</td>
+            <td>${renderPersonChips(t.referent2A)}</td>
+            <td>${renderDeadlineCell(t)}</td>
+            <td><span class="badge ${getPriorityClass(t.priority)}">${escapeHtml(t.priority)}</span></td>
+            <td>${renderStatusCell(t)}</td>
+            <td class="remarks-cell">
+              ${
+                canEditRemarks
+                  ? `<button class="remarks-btn" data-open-task="${t.id}" title="Modifier la remarque / voir les détails">${remarksContent}</button>`
+                  : escapeHtml(t.remarks) || '<span style="opacity:0.4">—</span>'
+              }
+            </td>
+            <td>
+              <button class="icon-btn" data-open-task="${t.id}" title="${state.role === 'bureau' ? 'Modifier la tâche' : 'Voir / éditer remarque'}">
+                ${state.role === 'bureau' ? '✏️' : '👁️'}
+              </button>
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    html += `
+      <div class="pole-section">
+        <div class="pole-section-header">
+          <h2 class="pole-section-title">${pole.icon} ${escapeHtml(pole.label)}</h2>
+          <div class="pole-section-stats">
+            <span>${poleTasks.length} tâche(s)</span>
+            <span>•</span>
+            <span><strong>${pct}%</strong> terminé (${doneCount}/${poleTasks.length})</span>
+          </div>
+        </div>
+        ${
+          poleTasks.length === 0
+            ? `<div class="empty-state" style="border:none;border-radius:0;">Aucune tâche ne correspond aux filtres dans ce pôle.</div>`
+            : `
+          <div class="table-wrap">
+            <table class="tasks-table">
+              <thead>
+                <tr>
+                  <th>Thème</th>
+                  <th>Tâche / Sous-projet</th>
+                  <th>Responsable(s)</th>
+                  <th>Référent 2A</th>
+                  <th>Date limite</th>
+                  <th>Priorité</th>
+                  <th>Statut</th>
+                  <th>Remarques</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        `
+        }
+      </div>
+    `;
+  });
+
+  if (renderedCount === 0) {
+    container.innerHTML = `<div class="empty-state">Aucune tâche ne correspond à vos filtres actuels.</div>`;
+    return;
+  }
+
+  container.innerHTML = html;
+}
+
+// ==================== RENDERING: KANBAN VIEW ====================
+function renderKanbanView(tasks) {
+  const container = $('#view-container');
+  const canDrag = state.role === 'membre' || state.role === 'bureau';
+
+  const colsHtml = STATUSES.map((status) => {
+    const colTasks = tasks.filter((t) => t.status === status);
+    const cardsHtml = colTasks
+      .map((t) => {
+        const pole = getPoleInfo(t.pole);
+        const dlHtml = t.deadline
+          ? `<span class="deadline-badge ${getDeadlineClass(t)}">📅 ${formatDateFr(t.deadline)}</span>`
+          : '';
+        return `
+          <article class="kanban-card" data-open-task="${t.id}" data-task-id="${t.id}" draggable="${canDrag}">
+            <div class="kanban-card-top">
+              <span class="badge ${getThemeClass(t.theme)}">${escapeHtml(t.theme)}</span>
+              <span class="badge ${getPriorityClass(t.priority)}">${escapeHtml(t.priority)}</span>
+            </div>
+            <h3 class="kanban-card-title">${escapeHtml(t.title)}</h3>
+            <div class="kanban-card-meta">
+              <span>${pole.icon} ${escapeHtml(pole.shortLabel)}</span>
+              ${t.responsibles ? `<span>👤 ${escapeHtml(t.responsibles)}</span>` : ''}
+              ${t.referent2A ? `<span>🎓 Réf. 2A : ${escapeHtml(t.referent2A)}</span>` : ''}
+              ${dlHtml}
+            </div>
+            ${t.remarks ? `<div class="kanban-card-remark">💬 ${escapeHtml(t.remarks)}</div>` : ''}
+          </article>
+        `;
+      })
+      .join('');
+
+    return `
+      <div class="kanban-col" data-kanban-status="${status}">
+        <div class="kanban-col-header">
+          <span class="kanban-col-title">${status}</span>
+          <span class="kanban-count">${colTasks.length}</span>
+        </div>
+        <div class="kanban-cards">
+          ${cardsHtml || '<div style="font-size:0.78rem;color:var(--text-soft);text-align:center;padding:1rem 0;">Aucune tâche</div>'}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  container.innerHTML = `<div class="kanban-board">${colsHtml}</div>`;
+
+  if (canDrag) {
+    setupKanbanDragAndDrop();
+  }
+}
+
+function setupKanbanDragAndDrop() {
+  let draggedId = null;
+
+  $$('.kanban-card').forEach((card) => {
+    card.addEventListener('dragstart', (e) => {
+      draggedId = card.dataset.taskId;
+      card.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+    });
+    card.addEventListener('dragend', () => {
+      card.classList.remove('dragging');
+      $$('.kanban-col').forEach((c) => c.classList.remove('drag-over'));
+    });
+  });
+
+  $$('.kanban-col').forEach((col) => {
+    col.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      col.classList.add('drag-over');
+    });
+    col.addEventListener('dragleave', () => {
+      col.classList.remove('drag-over');
+    });
+    col.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      col.classList.remove('drag-over');
+      const newStatus = col.dataset.kanbanStatus;
+      if (!draggedId || !newStatus) return;
+      await handleQuickStatusChange(draggedId, newStatus);
+    });
+  });
+}
+
+// ==================== RENDERING: DEADLINES VIEW ====================
+function renderDeadlinesView(tasks) {
+  const container = $('#view-container');
+  const groups = {
+    overdue: { title: '🚨 En retard', items: [] },
+    soon: { title: '⏳ Échéance proche (≤ 14 jours)', items: [] },
+    upcoming: { title: '📅 À venir', items: [] },
+    done: { title: '✅ Terminées avec deadline', items: [] },
+    none: { title: '📌 Sans deadline définie', items: [] },
+  };
+
+  tasks.forEach((t) => {
+    if (!t.deadline) {
+      groups.none.items.push(t);
+    } else if (t.status === 'Terminé') {
+      groups.done.items.push(t);
+    } else {
+      const days = getDaysUntil(t.deadline);
+      if (days < 0) groups.overdue.items.push(t);
+      else if (days <= 14) groups.soon.items.push(t);
+      else groups.upcoming.items.push(t);
+    }
+  });
+
+  Object.values(groups).forEach((g) => {
+    g.items.sort((a, b) => (a.deadline || '9999').localeCompare(b.deadline || '9999'));
+  });
+
+  let html = '';
+  Object.values(groups).forEach((g) => {
+    if (g.items.length === 0) return;
+    const cards = g.items
+      .map((t) => {
+        const pole = getPoleInfo(t.pole);
+        return `
+          <article class="deadline-card" data-open-task="${t.id}">
+            <div class="deadline-card-head">
+              <span class="badge ${getThemeClass(t.theme)}">${escapeHtml(t.theme)}</span>
+              ${
+                t.deadline
+                  ? `<span class="deadline-badge ${getDeadlineClass(t)}">${formatDateFr(t.deadline)}</span>`
+                  : `<span class="deadline-empty">Non définie</span>`
+              }
+            </div>
+            <div class="deadline-card-title">${escapeHtml(t.title)}</div>
+            <div class="deadline-card-meta">
+              <span>${pole.icon} ${escapeHtml(pole.shortLabel)}</span>
+              <span class="badge ${getStatusClass(t.status)}">${escapeHtml(t.status)}</span>
+            </div>
+            <div class="deadline-card-meta">
+              <span>👤 ${escapeHtml(t.responsibles || 'Non assigné')}</span>
+              <span class="badge ${getPriorityClass(t.priority)}">${escapeHtml(t.priority)}</span>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+
+    html += `
+      <div class="deadlines-group">
+        <h3 class="deadlines-group-title">${g.title} <span class="kanban-count">${g.items.length}</span></h3>
+        <div class="deadline-list">${cards}</div>
+      </div>
+    `;
+  });
+
+  container.innerHTML =
+    html || `<div class="empty-state">Aucune tâche ne correspond à vos filtres.</div>`;
+}
+
+// ==================== RENDERING: CALENDAR VIEW ====================
+const EVENT_CATEGORIES = {
+  competition: { label: 'Compétition', icon: '🏆' },
+  reunion: { label: 'Réunion / AG', icon: '🗓️' },
+  tests: { label: 'Tests / Homologation', icon: '🧪' },
+  club: { label: 'Démo / Club', icon: '🎪' },
+  bureau: { label: 'Bureau (privé)', icon: '🔑' },
+};
+
+function toIsoDate(year, month, day) {
+  const m = String(month + 1).padStart(2, '0');
+  const d = String(day).padStart(2, '0');
+  return `${year}-${m}-${d}`;
+}
+
+function formatEventDateRange(ev) {
+  if (!ev.endDate || ev.endDate === ev.startDate) {
+    return formatDateFr(ev.startDate);
+  }
+  return `${formatDateFr(ev.startDate)} → ${formatDateFr(ev.endDate)}`;
+}
+
+function renderCalendarView(tasks) {
+  const container = $('#view-container');
+  const year = state.calendarYear;
+  const month = state.calendarMonth;
+
+  const firstOfMonth = new Date(year, month, 1);
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  // Lundi = 0 ... Dimanche = 6
+  const startOffset = (firstOfMonth.getDay() + 6) % 7;
+  const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
+
+  const today = new Date();
+  const todayIso = toIsoDate(today.getFullYear(), today.getMonth(), today.getDate());
+  const cdfrIso = state.settings.competitionDate || '';
+
+  // Filtrer les événements visibles (si onglet Bureau, montrer surtout les événements Bureau + compétitions, sinon tout ce qui est autorisé)
+  const visibleEvents = state.events.filter((ev) => {
+    if (state.role !== 'bureau' && (ev.bureauOnly || ev.category === 'bureau')) {
+      return false;
+    }
+    if (state.activePole === 'bureau') {
+      return ev.bureauOnly || ev.category === 'bureau';
+    }
+    return true;
+  });
+
+  // Prochains événements à venir (4 max)
+  const upcoming = visibleEvents
+    .filter((ev) => (ev.endDate || ev.startDate) >= todayIso)
+    .sort((a, b) => a.startDate.localeCompare(b.startDate))
+    .slice(0, 4);
+
+  const upcomingHtml = `
+    <div class="upcoming-events-strip">
+      <div class="upcoming-events-head">
+        <h3>🗓️ Prochains grands événements</h3>
+        ${
+          state.role === 'bureau'
+            ? `<button type="button" class="btn btn-primary btn-sm" id="btn-new-event">+ Nouvel événement</button>`
+            : ''
+        }
+      </div>
+      ${
+        upcoming.length === 0
+          ? `<div style="font-size:0.82rem;color:var(--text-muted);">Aucun événement programmé pour le moment.${state.role === 'bureau' ? ' Cliquez sur <strong>+ Nouvel événement</strong> pour ajouter la Coupe de France, la Coupe Junior, vos réunions…' : ''}</div>`
+          : `<div class="upcoming-events-list">
+              ${upcoming
+                .map((ev) => {
+                  const cat = EVENT_CATEGORIES[ev.category] || EVENT_CATEGORIES.club;
+                  return `
+                    <button type="button" class="upcoming-event-card" data-open-event="${ev.id}">
+                      <span class="upcoming-event-date">${cat.icon} ${formatEventDateRange(ev)}</span>
+                      <span class="upcoming-event-title">${escapeHtml(ev.title)}</span>
+                      <span class="upcoming-event-meta">${escapeHtml(cat.label)}${ev.location ? ' · ' + escapeHtml(ev.location) : ''}</span>
+                    </button>
+                  `;
+                })
+                .join('')}
+            </div>`
+      }
+    </div>
+  `;
+
+  // Grouper les tâches par date limite ISO
+  const tasksByDate = new Map();
+  let undatedCount = 0;
+  tasks.forEach((t) => {
+    if (!t.deadline) {
+      undatedCount++;
+      return;
+    }
+    if (!tasksByDate.has(t.deadline)) tasksByDate.set(t.deadline, []);
+    tasksByDate.get(t.deadline).push(t);
+  });
+
+  const monthLabel = firstOfMonth.toLocaleDateString('fr-FR', {
+    month: 'long',
+    year: 'numeric',
+  });
+
+  const weekdays = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
+  let cellsHtml = '';
+
+  for (let i = 0; i < totalCells; i++) {
+    const cellDate = new Date(year, month, 1 - startOffset + i);
+    const cy = cellDate.getFullYear();
+    const cm = cellDate.getMonth();
+    const cd = cellDate.getDate();
+    const iso = toIsoDate(cy, cm, cd);
+
+    const isOther = cm !== month;
+    const isToday = iso === todayIso;
+    const dayTasks = state.calendarShowDeadlines ? tasksByDate.get(iso) || [] : [];
+    const dayEvents = state.calendarShowEvents
+      ? visibleEvents.filter((ev) => {
+          const end = ev.endDate || ev.startDate;
+          return iso >= ev.startDate && iso <= end;
+        })
+      : [];
+
+    const itemsHtml = [];
+
+    // 1. Événements du club (bandeaux pleins)
+    dayEvents.forEach((ev) => {
+      const cat = EVENT_CATEGORIES[ev.category] || EVENT_CATEGORIES.club;
+      const catClass = ev.bureauOnly ? 'bureau' : ev.category;
+      itemsHtml.push(
+        `<button type="button" class="calendar-event calendar-event-club-${catClass}" data-open-event="${ev.id}" title="${escapeHtml(ev.title)} (${formatEventDateRange(ev)}${ev.location ? ' — ' + escapeHtml(ev.location) : ''})">${cat.icon} ${escapeHtml(ev.title)}</button>`
+      );
+    });
+
+    // 2. Deadlines des tâches
+    dayTasks.forEach((t) => {
+      const pole = getPoleInfo(t.pole);
+      let cls = 'calendar-event-ok';
+      if (t.status === 'Terminé') cls = 'calendar-event-done';
+      else {
+        const dlCls = getDeadlineClass(t);
+        if (dlCls === 'deadline-overdue') cls = 'calendar-event-overdue';
+        else if (dlCls === 'deadline-soon') cls = 'calendar-event-soon';
+      }
+      itemsHtml.push(
+        `<button type="button" class="calendar-event ${cls}" data-open-task="${t.id}" title="Deadline : ${escapeHtml(t.title)} (${escapeHtml(t.status)}${t.responsibles ? ' — ' + escapeHtml(t.responsibles) : ''})">📌 ${pole.icon} ${escapeHtml(t.title)}</button>`
+      );
+    });
+
+    const addBtn =
+      state.role === 'bureau'
+        ? `<button type="button" class="calendar-add-btn" data-calendar-add-event="${iso}" title="Ajouter un événement le ${formatDateFr(iso)}">+</button>`
+        : '';
+
+    cellsHtml += `
+      <div class="calendar-cell ${isOther ? 'is-other-month' : ''} ${isToday ? 'is-today' : ''}">
+        <div class="calendar-cell-head">
+          <span class="calendar-day-num">${cd}</span>
+          ${addBtn}
+        </div>
+        <div class="calendar-events">${itemsHtml.join('')}</div>
+      </div>
+    `;
+  }
+
+  container.innerHTML = `
+    ${upcomingHtml}
+    <div class="calendar-shell">
+      <div class="calendar-header">
+        <h2 class="calendar-title">📆 ${escapeHtml(monthLabel)}</h2>
+        <div class="calendar-nav">
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-cal-prev">◀ Précédent</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-cal-today">Aujourd'hui</button>
+          ${
+            cdfrIso
+              ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-cal-cdfr" title="Aller au mois de la CDFR">🏆 Mois CDFR</button>`
+              : ''
+          }
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-cal-next">Suivant ▶</button>
+        </div>
+      </div>
+      <div class="calendar-controls-bar">
+        <div class="calendar-toggles">
+          <label class="checkbox-inline">
+            <input type="checkbox" id="toggle-cal-events" ${state.calendarShowEvents ? 'checked' : ''} />
+            <span>🏆 Événements du club (${visibleEvents.length})</span>
+          </label>
+          <label class="checkbox-inline">
+            <input type="checkbox" id="toggle-cal-deadlines" ${state.calendarShowDeadlines ? 'checked' : ''} />
+            <span>📌 Deadlines des tâches</span>
+          </label>
+        </div>
+        <div style="font-size:0.76rem;color:var(--text-muted);">
+          ${
+            undatedCount > 0
+              ? `<span>${undatedCount} tâche(s) sans deadline</span>`
+              : '<span>Toutes les tâches ont une deadline</span>'
+          }
+        </div>
+      </div>
+      <div class="calendar-weekdays">
+        ${weekdays.map((d) => `<div class="calendar-weekday">${d}</div>`).join('')}
+      </div>
+      <div class="calendar-grid">${cellsHtml}</div>
+      <div class="calendar-legend">
+        <div class="calendar-legend-items">
+          <span>🏆 Compétition</span>
+          <span>🗓️ Réunion</span>
+          <span>🧪 Tests</span>
+          <span>🎪 Démo/Club</span>
+          ${state.role === 'bureau' ? '<span>🔑 Bureau privé</span>' : ''}
+          <span>📌 Deadline tâche</span>
+        </div>
+      </div>
+    </div>
+  `;
+
+  $('#btn-cal-prev').addEventListener('click', () => {
+    state.calendarMonth--;
+    if (state.calendarMonth < 0) {
+      state.calendarMonth = 11;
+      state.calendarYear--;
+    }
+    renderAll();
+  });
+  $('#btn-cal-next').addEventListener('click', () => {
+    state.calendarMonth++;
+    if (state.calendarMonth > 11) {
+      state.calendarMonth = 0;
+      state.calendarYear++;
+    }
+    renderAll();
+  });
+  $('#btn-cal-today').addEventListener('click', () => {
+    const n = new Date();
+    state.calendarYear = n.getFullYear();
+    state.calendarMonth = n.getMonth();
+    renderAll();
+  });
+  const btnCdfr = $('#btn-cal-cdfr');
+  if (btnCdfr && cdfrIso) {
+    btnCdfr.addEventListener('click', () => {
+      const [y, m] = cdfrIso.split('-').map(Number);
+      if (y && m) {
+        state.calendarYear = y;
+        state.calendarMonth = m - 1;
+        renderAll();
+      }
+    });
+  }
+  const btnNewEvent = $('#btn-new-event');
+  if (btnNewEvent) {
+    btnNewEvent.addEventListener('click', () => openEventModal(null));
+  }
+  $('#toggle-cal-events').addEventListener('change', (e) => {
+    state.calendarShowEvents = e.target.checked;
+    renderAll();
+  });
+  $('#toggle-cal-deadlines').addEventListener('change', (e) => {
+    state.calendarShowDeadlines = e.target.checked;
+    renderAll();
+  });
+}
+
+// ==================== RENDERING: PEOPLE VIEW ====================
+function renderPeopleView(tasks) {
+  const container = $('#view-container');
+  const byPerson = new Map();
+
+  const addEntry = (person, task, roleTag) => {
+    if (!byPerson.has(person)) byPerson.set(person, []);
+    const list = byPerson.get(person);
+    const existing = list.find((item) => item.task.id === task.id);
+    if (existing) {
+      if (!existing.roles.includes(roleTag)) existing.roles.push(roleTag);
+    } else {
+      list.push({ task, roles: [roleTag] });
+    }
+  };
+
+  tasks.forEach((t) => {
+    const resps = extractNames(t.responsibles);
+    const refs = extractNames(t.referent2A);
+    if (resps.length === 0 && refs.length === 0) {
+      addEntry('Non assigné', t, 'À attribuer');
+    } else {
+      resps.forEach((n) => addEntry(n, t, 'Responsable'));
+      refs.forEach((n) => addEntry(n, t, 'Réf. 2A'));
+    }
+  });
+
+  // Si un filtre personne est actif, ne montrer que cette personne
+  let entries = Array.from(byPerson.entries());
+  if (state.filters.person) {
+    entries = entries.filter(
+      ([name]) => name.toLowerCase() === state.filters.person.toLowerCase()
+    );
+  }
+
+  entries.sort((a, b) => {
+    if (a[0] === 'Non assigné') return 1;
+    if (b[0] === 'Non assigné') return -1;
+    return b[1].length - a[1].length || a[0].localeCompare(b[0], 'fr');
+  });
+
+  if (entries.length === 0) {
+    container.innerHTML = `<div class="empty-state">Aucune tâche trouvée pour ces filtres.</div>`;
+    return;
+  }
+
+  const cardsHtml = entries
+    .map(([name, items]) => {
+      const done = items.filter((i) => i.task.status === 'Terminé').length;
+      const inProgress = items.filter((i) => i.task.status === 'En cours').length;
+      const openTasks = items.length - done;
+      const initials = name === 'Non assigné' ? '?' : name.slice(0, 2).toUpperCase();
+      const memberStatus = name === 'Non assigné' ? 'actif' : getMemberStatus(name);
+      const alertHtml =
+        name !== 'Non assigné' && memberStatus !== 'actif' && openTasks > 0
+          ? `<div class="person-card-alert">⚠️ ${openTasks} tâche(s) non terminée(s) — ${memberStatus === 'inactif' ? 'à réattribuer' : 'présence à confirmer'}</div>`
+          : '';
+
+      const tasksHtml = items
+        .map(({ task, roles }) => {
+          const pole = getPoleInfo(task.pole);
+          const roleLabel = roles.join(' · ');
+          const dl = task.deadline
+            ? `<span class="deadline-badge ${getDeadlineClass(task)}">📅 ${formatDateFr(task.deadline)}</span>`
+            : '';
+          return `
+            <div class="person-task-row" data-open-task="${task.id}">
+              <div class="person-task-top">
+                <span class="badge ${getThemeClass(task.theme)}">${escapeHtml(task.theme)}</span>
+                <span class="badge ${getStatusClass(task.status)}">${escapeHtml(task.status)}</span>
+              </div>
+              <div class="person-task-title">${escapeHtml(task.title)}</div>
+              <div class="person-task-meta">
+                <span>${pole.icon} ${escapeHtml(pole.shortLabel)} · ${escapeHtml(roleLabel)}</span>
+                ${dl}
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+
+      return `
+        <article class="person-card card-member-${memberStatus}">
+          <div class="person-card-header">
+            <div class="person-card-identity">
+              <div class="person-avatar">${escapeHtml(initials)}</div>
+              <div>
+                <h3 class="person-card-name">${escapeHtml(name)}</h3>
+                <div class="person-card-stats">${items.length} tâche(s) · ${inProgress} en cours · ${done} terminée(s)</div>
+              </div>
+            </div>
+            <div class="person-card-actions">
+              ${name !== 'Non assigné' ? renderMemberStatusControl(name) : ''}
+              ${
+                name !== 'Non assigné'
+                  ? `<button type="button" class="btn btn-ghost btn-sm" data-select-person="${escapeHtml(name)}">Filtrer</button>`
+                  : ''
+              }
+            </div>
+          </div>
+          ${alertHtml}
+          <div class="person-card-tasks">${tasksHtml}</div>
+        </article>
+      `;
+    })
+    .join('');
+
+  container.innerHTML = `<div class="people-grid">${cardsHtml}</div>`;
+}
+
+// ==================== MASTER RENDER ====================
+function renderAll() {
+  if (state.role !== 'bureau' && state.activePole === 'bureau') {
+    state.activePole = 'all';
+    $$('.pole-tab').forEach((t) => {
+      const isAll = t.dataset.pole === 'all';
+      t.classList.toggle('active', isAll);
+      t.setAttribute('aria-selected', isAll ? 'true' : 'false');
+    });
+  }
+
+  renderRoleUI();
+  if (!state.role) return;
+
+  renderCountdown();
+  populateThemeFilter();
+  populatePersonFilter();
+
+  const filtered = getFilteredTasks();
+  renderPersonBanner(filtered);
+  renderKPIs(filtered);
+
+  if (state.activeView === 'table') renderTableView(filtered);
+  else if (state.activeView === 'kanban') renderKanbanView(filtered);
+  else if (state.activeView === 'deadlines') renderDeadlinesView(filtered);
+  else if (state.activeView === 'calendar') renderCalendarView(filtered);
+  else renderPeopleView(filtered);
+
+  $('#last-updated').textContent = `Mis à jour à ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+// ==================== ACTIONS & MUTATIONS ====================
+async function handleQuickStatusChange(taskId, newStatus) {
+  try {
+    await Storage.updateTask(taskId, { status: newStatus }, state.role);
+    const task = state.tasks.find((t) => t.id === taskId);
+    if (task) task.status = newStatus;
+    renderAll();
+    showToast(`Statut mis à jour → ${newStatus}`, 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+    renderAll();
+  }
+}
+
+async function handleQuickDeadlineChange(taskId, newDeadline) {
+  try {
+    await Storage.updateTask(taskId, { deadline: newDeadline }, state.role);
+    const task = state.tasks.find((t) => t.id === taskId);
+    if (task) task.deadline = newDeadline;
+    renderAll();
+    showToast('Deadline mise à jour', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+    renderAll();
+  }
+}
+
+async function handleMemberStatusChange(memberName, newStatus) {
+  try {
+    const nextStatuses = {
+      ...(state.settings.memberStatuses || {}),
+      [memberName]: newStatus,
+    };
+    const nextSettings = {
+      ...state.settings,
+      memberStatuses: nextStatuses,
+    };
+    await Storage.saveSettings(nextSettings, state.role);
+    state.settings = nextSettings;
+    renderAll();
+    const meta = MEMBER_STATUS_META[newStatus] || MEMBER_STATUS_META.actif;
+    showToast(`${memberName} → ${meta.icon} ${meta.label}`, 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+    renderAll();
+  }
+}
+
+function openTaskModal(taskId = null, prefillDeadline = '') {
+  const isNew = !taskId;
+  const defaultPole = state.activePole === 'all' ? 'robot-principal' : state.activePole;
+  const task = isNew
+    ? {
+        id: '',
+        pole: defaultPole,
+        theme: getThemesForPole(defaultPole)[0],
+        title: '',
+        responsibles: '',
+        referent2A: '',
+        deliverable: '',
+        deadline: prefillDeadline,
+        priority: 'Moyenne',
+        status: 'À faire',
+        remarks: '',
+      }
+    : state.tasks.find((t) => t.id === taskId);
+
+  if (!task) return;
+
+  $('#modal-task-title').textContent = isNew
+    ? task.pole === 'bureau'
+      ? 'Nouvelle tâche Bureau (privée)'
+      : 'Nouvelle tâche CDFR'
+    : state.role === 'bureau'
+      ? 'Modifier la tâche (Bureau)'
+      : state.role === 'membre'
+        ? 'Mettre à jour la tâche (Membre)'
+        : 'Détails de la tâche (Lecture seule)';
+
+  $('#task-id').value = task.id;
+  $('#task-pole').value = task.pole;
+  populateTaskThemeOptions(task.pole, task.theme);
+  $('#task-title').value = task.title;
+  $('#task-responsibles').value = task.responsibles;
+  $('#task-referent').value = task.referent2A;
+  $('#task-deliverable').value = task.deliverable;
+  $('#task-deadline').value = task.deadline || '';
+  $('#task-priority').value = task.priority;
+  $('#task-status').value = task.status;
+  $('#task-remarks').value = task.remarks;
+
+  const isBureau = state.role === 'bureau';
+  const canEditMemberFields = state.role === 'membre' || isBureau;
+
+  // Champs réservés au Bureau
+  [
+    '#task-pole',
+    '#task-theme',
+    '#task-title',
+    '#task-responsibles',
+    '#task-referent',
+    '#task-deliverable',
+    '#task-deadline',
+    '#task-priority',
+  ].forEach((sel) => {
+    $(sel).disabled = !isBureau;
+  });
+
+  // Champs ouverts aux Membres et au Bureau
+  $('#task-status').disabled = !canEditMemberFields;
+  $('#task-remarks').disabled = !canEditMemberFields;
+
+  $('#deadline-lock-label').classList.toggle('hidden', isBureau);
+  $('#btn-save-task').classList.toggle('hidden', !canEditMemberFields);
+  $('#btn-delete-task').classList.toggle('hidden', isNew || !isBureau);
+
+  openModal('modal-task');
+}
+
+function openEventModal(eventId = null, prefillDate = '') {
+  const isNew = !eventId;
+  const isBureau = state.role === 'bureau';
+  const defaultCat = state.activePole === 'bureau' ? 'bureau' : 'competition';
+  const ev = isNew
+    ? {
+        id: '',
+        title: '',
+        startDate: prefillDate || toIsoDate(state.calendarYear, state.calendarMonth, 1),
+        endDate: prefillDate || '',
+        category: defaultCat,
+        location: '',
+        description: '',
+        bureauOnly: defaultCat === 'bureau',
+      }
+    : state.events.find((e) => e.id === eventId);
+
+  if (!ev) return;
+
+  $('#modal-event-title').textContent = isNew
+    ? 'Nouvel événement'
+    : isBureau
+      ? "Modifier l'événement (Bureau)"
+      : "Détails de l'événement";
+
+  $('#event-id').value = ev.id;
+  $('#event-title').value = ev.title;
+  $('#event-category').value = ev.category;
+  $('#event-location').value = ev.location || '';
+  $('#event-start-date').value = ev.startDate || '';
+  $('#event-end-date').value = ev.endDate && ev.endDate !== ev.startDate ? ev.endDate : '';
+  $('#event-description').value = ev.description || '';
+  $('#event-bureau-only').checked = Boolean(ev.bureauOnly || ev.category === 'bureau');
+
+  [
+    '#event-title',
+    '#event-category',
+    '#event-location',
+    '#event-start-date',
+    '#event-end-date',
+    '#event-description',
+    '#event-bureau-only',
+  ].forEach((sel) => {
+    $(sel).disabled = !isBureau;
+  });
+
+  $('#event-private-wrap').classList.toggle('hidden', !isBureau);
+  $('#btn-save-event').classList.toggle('hidden', !isBureau);
+  $('#btn-delete-event').classList.toggle('hidden', isNew || !isBureau);
+
+  openModal('modal-event');
+}
+
+// ==================== EXPORT / IMPORT ====================
+function downloadFile(filename, content, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function exportCsv() {
+  const headers = [
+    'Pôle',
+    'Thème',
+    'Tâche / Sous-projet',
+    'Responsable(s)',
+    'Référent 2A',
+    'Objectif / Livrable',
+    'Date limite',
+    'Priorité',
+    'Statut',
+    'Remarques',
+  ];
+  const esc = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
+  const rows = state.tasks.map((t) =>
+    [
+      getPoleInfo(t.pole).shortLabel,
+      t.theme,
+      t.title,
+      t.responsibles,
+      t.referent2A,
+      t.deliverable,
+      t.deadline,
+      t.priority,
+      t.status,
+      t.remarks,
+    ]
+      .map(esc)
+      .join(';')
+  );
+  const csv = '\uFEFF' + [headers.map(esc).join(';'), ...rows].join('\r\n');
+  downloadFile('7robot-cdfr-suivi.csv', csv, 'text/csv;charset=utf-8');
+  showToast('Export CSV téléchargé (ouvrable dans Excel)', 'success');
+}
+
+function exportJson() {
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    settings: state.settings,
+    tasks: state.tasks,
+  };
+  downloadFile(
+    '7robot-cdfr-backup.json',
+    JSON.stringify(payload, null, 2),
+    'application/json'
+  );
+  showToast('Sauvegarde JSON téléchargée', 'success');
+}
+
+// ==================== THEME ====================
+function initTheme() {
+  const saved = localStorage.getItem('7robot_theme') || 'light';
+  document.documentElement.setAttribute('data-theme', saved);
+  $('#theme-icon').textContent = saved === 'dark' ? '☀️' : '🌙';
+}
+
+function toggleTheme() {
+  const current = document.documentElement.getAttribute('data-theme');
+  const next = current === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('7robot_theme', next);
+  $('#theme-icon').textContent = next === 'dark' ? '☀️' : '🌙';
+}
+
+// ==================== EVENT LISTENERS ====================
+function bindEvents() {
+  // Theme
+  $('#btn-theme-toggle').addEventListener('click', toggleTheme);
+  $('#btn-gate-theme').addEventListener('click', toggleTheme);
+
+  // Écran de connexion obligatoire (Auth Gate)
+  $('#form-gate-auth').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const role = document.querySelector('input[name="gate-role"]:checked').value;
+    const password = $('#gate-password').value;
+    const errEl = $('#gate-error');
+    const submitBtn = $('#btn-gate-submit');
+    errEl.classList.add('hidden');
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Connexion...';
+
+    try {
+      state.role = await Storage.login(role, password);
+      $('#gate-password').value = '';
+      await loadProtectedData();
+      renderAll();
+      showToast(
+        role === 'bureau'
+          ? 'Connecté en mode Bureau (deadlines déverrouillées)'
+          : 'Connecté en mode Membre',
+        'success'
+      );
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Se connecter';
+    }
+  });
+
+  // Close modals
+  $$('[data-close-modal]').forEach((btn) => {
+    btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
+  });
+  $$('.modal-backdrop').forEach((bg) => {
+    bg.addEventListener('click', (e) => {
+      if (e.target === bg) bg.classList.add('hidden');
+    });
+  });
+
+  // Auth modal
+  $('#btn-auth').addEventListener('click', () => {
+    $('#auth-password').value = '';
+    $('#auth-error').classList.add('hidden');
+    $('#auth-hint').textContent = Storage.isCloudMode()
+      ? 'Connexion sécurisée via Supabase.'
+      : 'Mode local : codes configurables dans js/config.js.';
+    openModal('modal-auth');
+    setTimeout(() => $('#auth-password').focus(), 50);
+  });
+
+  $('#form-auth').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const role = document.querySelector('input[name="auth-role"]:checked').value;
+    const password = $('#auth-password').value;
+    const errEl = $('#auth-error');
+    errEl.classList.add('hidden');
+
+    try {
+      state.role = await Storage.login(role, password);
+      closeModal('modal-auth');
+      await loadProtectedData();
+      renderAll();
+      showToast(
+        role === 'bureau'
+          ? 'Connecté en mode Bureau (deadlines déverrouillées)'
+          : 'Connecté en mode Membre',
+        'success'
+      );
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
+  });
+
+  $('#btn-logout').addEventListener('click', async () => {
+    await Storage.logout();
+    state.role = null;
+    state.tasks = [];
+    state.events = [];
+    renderAll();
+    showToast('Déconnecté', 'info');
+  });
+
+  // Pole tabs
+  $$('.pole-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      $$('.pole-tab').forEach((t) => {
+        t.classList.remove('active');
+        t.setAttribute('aria-selected', 'false');
+      });
+      tab.classList.add('active');
+      tab.setAttribute('aria-selected', 'true');
+      state.activePole = tab.dataset.pole;
+      renderAll();
+    });
+  });
+
+  // View switcher
+  $$('.view-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      $$('.view-btn').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.activeView = btn.dataset.view;
+      renderAll();
+    });
+  });
+
+  // Filters
+  $('#filter-search').addEventListener('input', (e) => {
+    state.filters.search = e.target.value;
+    renderAll();
+  });
+  $('#filter-theme').addEventListener('change', (e) => {
+    state.filters.theme = e.target.value;
+    renderAll();
+  });
+  $('#filter-status').addEventListener('change', (e) => {
+    state.filters.status = e.target.value;
+    renderAll();
+  });
+  $('#filter-priority').addEventListener('change', (e) => {
+    state.filters.priority = e.target.value;
+    renderAll();
+  });
+  $('#filter-person').addEventListener('change', (e) => {
+    state.filters.person = e.target.value;
+    if (!state.filters.person) {
+      state.filters.personRole = 'all';
+      $('#filter-person-role').value = 'all';
+    }
+    renderAll();
+  });
+  $('#filter-person-role').addEventListener('change', (e) => {
+    state.filters.personRole = e.target.value;
+    renderAll();
+  });
+  $('#btn-reset-filters').addEventListener('click', () => {
+    state.filters = {
+      search: '',
+      theme: '',
+      status: '',
+      priority: '',
+      person: '',
+      personRole: 'all',
+    };
+    $('#filter-search').value = '';
+    $('#filter-theme').value = '';
+    $('#filter-status').value = '';
+    $('#filter-priority').value = '';
+    $('#filter-person').value = '';
+    $('#filter-person-role').value = 'all';
+    renderAll();
+  });
+
+  // Delegated events inside view container
+  const viewContainer = $('#view-container');
+  viewContainer.addEventListener('change', (e) => {
+    if (e.target.matches('[data-inline-status]')) {
+      handleQuickStatusChange(e.target.dataset.inlineStatus, e.target.value);
+    } else if (e.target.matches('[data-inline-deadline]')) {
+      handleQuickDeadlineChange(e.target.dataset.inlineDeadline, e.target.value);
+    } else if (e.target.matches('[data-member-status]')) {
+      handleMemberStatusChange(e.target.dataset.memberStatus, e.target.value);
+    }
+  });
+
+  viewContainer.addEventListener('click', (e) => {
+    const calAddEventBtn = e.target.closest('[data-calendar-add-event]');
+    if (calAddEventBtn) {
+      e.stopPropagation();
+      openEventModal(null, calAddEventBtn.dataset.calendarAddEvent);
+      return;
+    }
+    const eventTrigger = e.target.closest('[data-open-event]');
+    if (eventTrigger) {
+      e.stopPropagation();
+      openEventModal(eventTrigger.dataset.openEvent);
+      return;
+    }
+    const personBtn = e.target.closest('[data-select-person]');
+    if (personBtn) {
+      e.stopPropagation();
+      const name = personBtn.dataset.selectPerson;
+      state.filters.person = name;
+      $('#filter-person').value = name;
+      renderAll();
+      return;
+    }
+    const trigger = e.target.closest('[data-open-task]');
+    if (trigger) {
+      openTaskModal(trigger.dataset.openTask);
+    }
+  });
+
+  // New task button (Bureau)
+  $('#btn-new-task').addEventListener('click', () => openTaskModal(null));
+
+  // Mettre à jour les thèmes quand on change de pôle dans la modale
+  $('#task-pole').addEventListener('change', (e) => {
+    populateTaskThemeOptions(e.target.value);
+  });
+
+  // Task form save
+  $('#form-task').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = $('#task-id').value;
+    const isNew = !id;
+
+    try {
+      if (isNew) {
+        const newTask = {
+          id: `task-${Date.now()}`,
+          pole: $('#task-pole').value,
+          theme: $('#task-theme').value,
+          title: $('#task-title').value.trim(),
+          responsibles: $('#task-responsibles').value.trim(),
+          referent2A: $('#task-referent').value.trim(),
+          deliverable: $('#task-deliverable').value.trim(),
+          deadline: $('#task-deadline').value,
+          priority: $('#task-priority').value,
+          status: $('#task-status').value,
+          remarks: $('#task-remarks').value.trim(),
+        };
+        await Storage.createTask(newTask, state.role);
+        state.tasks.push(newTask);
+        showToast('Nouvelle tâche créée', 'success');
+      } else {
+        const patch =
+          state.role === 'bureau'
+            ? {
+                pole: $('#task-pole').value,
+                theme: $('#task-theme').value,
+                title: $('#task-title').value.trim(),
+                responsibles: $('#task-responsibles').value.trim(),
+                referent2A: $('#task-referent').value.trim(),
+                deliverable: $('#task-deliverable').value.trim(),
+                deadline: $('#task-deadline').value,
+                priority: $('#task-priority').value,
+                status: $('#task-status').value,
+                remarks: $('#task-remarks').value.trim(),
+              }
+            : {
+                status: $('#task-status').value,
+                remarks: $('#task-remarks').value.trim(),
+              };
+
+        await Storage.updateTask(id, patch, state.role);
+        const idx = state.tasks.findIndex((t) => t.id === id);
+        if (idx !== -1) state.tasks[idx] = { ...state.tasks[idx], ...patch };
+        showToast('Tâche enregistrée', 'success');
+      }
+
+      closeModal('modal-task');
+      renderAll();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  // Delete task (Bureau)
+  $('#btn-delete-task').addEventListener('click', async () => {
+    const id = $('#task-id').value;
+    if (!id) return;
+    if (!confirm('Supprimer définitivement cette tâche ?')) return;
+    try {
+      await Storage.deleteTask(id, state.role);
+      state.tasks = state.tasks.filter((t) => t.id !== id);
+      closeModal('modal-task');
+      renderAll();
+      showToast('Tâche supprimée', 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  // Event form save (Bureau)
+  $('#event-category').addEventListener('change', (e) => {
+    if (e.target.value === 'bureau') {
+      $('#event-bureau-only').checked = true;
+    }
+  });
+
+  $('#form-event').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = $('#event-id').value;
+    const isNew = !id;
+    const startDate = $('#event-start-date').value;
+    const endDateRaw = $('#event-end-date').value;
+    const endDate = endDateRaw && endDateRaw >= startDate ? endDateRaw : startDate;
+    const category = $('#event-category').value;
+    const bureauOnly = $('#event-bureau-only').checked || category === 'bureau';
+
+    const payload = {
+      id: isNew ? `ev-${Date.now()}` : id,
+      title: $('#event-title').value.trim(),
+      startDate,
+      endDate,
+      category,
+      location: $('#event-location').value.trim(),
+      description: $('#event-description').value.trim(),
+      bureauOnly,
+    };
+
+    try {
+      if (isNew) {
+        await Storage.createEvent(payload, state.role);
+        state.events.push(payload);
+        showToast('Événement ajouté au calendrier', 'success');
+      } else {
+        await Storage.updateEvent(id, payload, state.role);
+        const idx = state.events.findIndex((ev) => ev.id === id);
+        if (idx !== -1) state.events[idx] = payload;
+        showToast('Événement mis à jour', 'success');
+      }
+      closeModal('modal-event');
+      renderAll();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  $('#btn-delete-event').addEventListener('click', async () => {
+    const id = $('#event-id').value;
+    if (!id) return;
+    if (!confirm('Supprimer cet événement du calendrier ?')) return;
+    try {
+      await Storage.deleteEvent(id, state.role);
+      state.events = state.events.filter((ev) => ev.id !== id);
+      closeModal('modal-event');
+      renderAll();
+      showToast('Événement supprimé', 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  // Edit CDFR date (Bureau)
+  $('#btn-edit-cdfr-date').addEventListener('click', () => {
+    $('#input-cdfr-date').value = state.settings.competitionDate || '';
+    openModal('modal-cdfr-date');
+  });
+
+  $('#form-cdfr-date').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const date = $('#input-cdfr-date').value;
+    try {
+      const nextSettings = { ...state.settings, competitionDate: date };
+      await Storage.saveSettings(nextSettings, state.role);
+      state.settings = nextSettings;
+      closeModal('modal-cdfr-date');
+      renderCountdown();
+      showToast('Date de la CDFR mise à jour', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  // Export / Import / Reset
+  $('#btn-export-csv').addEventListener('click', exportCsv);
+  $('#btn-export-json').addEventListener('click', exportJson);
+
+  $('#input-import-json').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const tasks = Array.isArray(parsed) ? parsed : parsed.tasks;
+      if (!Array.isArray(tasks)) throw new Error('Format JSON invalide.');
+      await Storage.replaceAllTasks(tasks, state.role);
+      state.tasks = tasks;
+      if (parsed.settings) {
+        const mergedSettings = {
+          competitionDate:
+            parsed.settings.competitionDate || state.settings.competitionDate,
+          memberStatuses: parsed.settings.memberStatuses || {},
+        };
+        await Storage.saveSettings(mergedSettings, state.role);
+        state.settings = mergedSettings;
+      }
+      renderAll();
+      showToast(`${tasks.length} tâches importées avec succès`, 'success');
+    } catch (err) {
+      showToast(`Erreur d'import : ${err.message}`, 'error');
+    } finally {
+      e.target.value = '';
+    }
+  });
+}
+
+// ==================== BOOTSTRAP ====================
+async function loadProtectedData() {
+  const [settings, tasks, events] = await Promise.all([
+    Storage.loadSettings(),
+    Storage.loadTasks(),
+    Storage.loadEvents(),
+  ]);
+  state.settings = settings;
+  state.tasks = tasks;
+  state.events = events;
+}
+
+async function init() {
+  initTheme();
+  $('#season-badge').textContent = `CDFR ${APP_CONFIG.season}`;
+  bindEvents();
+
+  try {
+    state.role = await Storage.getSessionRole();
+    if (state.role) {
+      await loadProtectedData();
+    }
+    renderAll();
+  } catch (err) {
+    state.role = null;
+    state.tasks = [];
+    renderAll();
+    showToast(`Erreur de chargement : ${err.message}`, 'error');
+  }
+}
+
+init();
