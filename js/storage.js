@@ -399,21 +399,40 @@ export const Storage = {
       );
     }
 
-    const res = await fetch(
-      `${APP_CONFIG.supabaseUrl}/functions/v1/send-deadline-mail`,
-      {
-        method: 'POST',
-        headers: {
-          apikey: APP_CONFIG.supabaseAnonKey,
-          Authorization: `Bearer ${session.access_token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(body),
-      }
-    );
+    const callFn = async (token) => {
+      const res = await fetch(
+        `${APP_CONFIG.supabaseUrl}/functions/v1/send-deadline-mail`,
+        {
+          method: 'POST',
+          headers: {
+            apikey: APP_CONFIG.supabaseAnonKey,
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(body),
+        }
+      );
+      const parsed = await res.json().catch(() => ({}));
+      return { res, parsed };
+    };
 
-    const parsed = await res.json().catch(() => ({}));
+    let { res, parsed } = await callFn(session.access_token);
+
+    // Si la session côté serveur a été révoquée/expirée (401/403), tenter un refresh et réessayer 1 fois
+    if (res.status === 401 || res.status === 403) {
+      const refreshed = await sb.auth.refreshSession();
+      const newTok = refreshed.data?.session?.access_token;
+      if (newTok && newTok !== session.access_token) {
+        ({ res, parsed } = await callFn(newTok));
+      }
+    }
+
     if (!res.ok || parsed?.error) {
+      if (res.status === 401 || res.status === 403) {
+        throw new Error(
+          'Session Bureau expirée : clique sur Bureau ▾ → Déconnexion puis reconnecte-toi.'
+        );
+      }
       throw new Error(
         `Envoi impossible : ${parsed?.error || `HTTP ${res.status}`}`
       );
