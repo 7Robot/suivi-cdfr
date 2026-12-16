@@ -393,28 +393,32 @@ export const Storage = {
       session = refreshed.data?.session || session;
     }
 
-    const { data, error } = await sb.functions.invoke('send-deadline-mail', {
-      body,
-      headers: session?.access_token
-        ? { Authorization: `Bearer ${session.access_token}` }
-        : undefined,
-    });
-    if (error) {
-      let detail = error.message;
-      try {
-        if (error.context && typeof error.context.json === 'function') {
-          const parsed = await error.context.json();
-          if (parsed?.error) detail = parsed.error;
-        }
-      } catch {
-        // ignore
+    if (!session?.access_token) {
+      throw new Error(
+        'Session Bureau expirée. Déconnectez-vous puis reconnectez-vous en Bureau.'
+      );
+    }
+
+    const res = await fetch(
+      `${APP_CONFIG.supabaseUrl}/functions/v1/send-deadline-mail`,
+      {
+        method: 'POST',
+        headers: {
+          apikey: APP_CONFIG.supabaseAnonKey,
+          Authorization: `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
       }
-      throw new Error(`Envoi impossible : ${detail}`);
+    );
+
+    const parsed = await res.json().catch(() => ({}));
+    if (!res.ok || parsed?.error) {
+      throw new Error(
+        `Envoi impossible : ${parsed?.error || `HTTP ${res.status}`}`
+      );
     }
-    if (data?.error) {
-      throw new Error(data.error);
-    }
-    return data;
+    return parsed;
   },
 
   async sendTestEmail(member, role) {

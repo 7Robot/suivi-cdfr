@@ -3,7 +3,7 @@
 // =============================================================================
 import { APP_CONFIG } from './config.js';
 import { BUREAU_THEMES, POLES, STATUSES, TECH_THEMES } from './initial-data.js';
-import { Storage } from './storage.js';
+import { Storage } from './storage.js?v=20261216y';
 
 const nowInit = new Date();
 const state = {
