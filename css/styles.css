@@ -335,6 +335,37 @@ html, body {
   background: var(--red-soft);
 }
 
+.btn-preview {
+  background: var(--cyan-soft);
+  color: var(--cyan);
+  border-color: color-mix(in srgb, var(--cyan) 35%, transparent);
+}
+
+.btn-preview:hover {
+  background: color-mix(in srgb, var(--cyan) 24%, transparent);
+}
+
+.btn-preview.active {
+  background: var(--amber);
+  color: #fff;
+  border-color: var(--amber);
+}
+
+.preview-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+  padding: 0.7rem 1rem;
+  margin-bottom: 0.9rem;
+  border-radius: var(--radius);
+  background: var(--cyan-soft);
+  border: 1px solid color-mix(in srgb, var(--cyan) 45%, transparent);
+  color: var(--text);
+  font-size: 0.84rem;
+}
+
 .btn-done-archive {
   background: var(--green-soft);
   color: var(--green);

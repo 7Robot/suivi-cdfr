@@ -8,6 +8,7 @@ import { Storage } from './storage.js';
 const nowInit = new Date();
 const state = {
   role: null, // null (non connecté) | 'membre' | 'bureau'
+  previewAsMember: false,
   tasks: [],
   events: [],
   settings: {
@@ -28,9 +29,17 @@ const state = {
     status: '',
     priority: '',
     person: '',
-    personRole: 'all', // 'all' | 'responsible' | 'referent'
   },
 };
+
+function getEffectiveRole() {
+  if (state.role === 'bureau' && state.previewAsMember) return 'membre';
+  return state.role;
+}
+
+function isBureauView() {
+  return getEffectiveRole() === 'bureau';
+}
 
 // ==================== DOM HELPERS ====================
 const $ = (sel) => document.querySelector(sel);
@@ -429,7 +438,7 @@ function getMemberStatus(name) {
 
 function renderMemberStatusControl(name) {
   const status = getMemberStatus(name);
-  if (state.role === 'bureau') {
+  if (isBureauView()) {
     const opts = Object.entries(MEMBER_STATUS_META)
       .map(
         ([val, meta]) =>
@@ -602,23 +611,39 @@ function renderRoleUI() {
   }
   showAppShell();
 
+  const effRole = getEffectiveRole();
   const badge = $('#role-badge');
   const banner = $('#role-banner-text');
+  const previewBtn = $('#btn-preview-member');
+  const previewBanner = $('#preview-banner');
 
-  badge.className = `role-badge role-${state.role}`;
+  badge.className = `role-badge role-${effRole}`;
 
-  if (state.role === 'bureau') {
+  if (effRole === 'bureau') {
     badge.textContent = '🔑 Bureau';
     banner.innerHTML =
       'Connecté en tant que <strong>Bureau</strong> : accès complet (modification des <strong>deadlines</strong>, création/suppression de tâches, statuts des membres).';
   } else {
-    badge.textContent = '🛠️ Membre';
+    badge.textContent = state.previewAsMember ? '👀 Membre (aperçu)' : '🛠️ Membre';
     banner.innerHTML =
       'Connecté en tant que <strong>Membre</strong> : vous pouvez mettre à jour les <strong>statuts</strong> et <strong>remarques</strong>. Les <strong>deadlines</strong> restent verrouillées 🔒 pour le Bureau.';
   }
 
+  // Bouton Aperçu Membre visible uniquement pour le vrai Bureau
+  if (state.role === 'bureau') {
+    previewBtn.classList.remove('hidden');
+    previewBtn.classList.toggle('active', state.previewAsMember);
+    previewBtn.textContent = state.previewAsMember
+      ? '↩️ Revenir en Bureau'
+      : '👀 Aperçu membre';
+    previewBanner.classList.toggle('hidden', !state.previewAsMember);
+  } else {
+    previewBtn.classList.add('hidden');
+    previewBanner.classList.add('hidden');
+  }
+
   $$('.bureau-only').forEach((el) => {
-    el.classList.toggle('hidden', state.role !== 'bureau');
+    el.classList.toggle('hidden', effRole !== 'bureau');
   });
 
   const syncBadge = $('#sync-badge');
@@ -684,7 +709,7 @@ function renderKPIs(tasks) {
 
 // ==================== RENDERING: TABLE VIEW ====================
 function renderDeadlineCell(task) {
-  if (state.role === 'bureau') {
+  if (isBureauView()) {
     return `<input type="date" class="inline-date-input" data-inline-deadline="${task.id}" value="${escapeHtml(task.deadline || '')}" title="Modifier la deadline (Bureau)" />`;
   }
   if (!task.deadline) {
@@ -934,7 +959,7 @@ function renderDeadlinesView(tasks) {
       .map((t) => {
         const pole = getPoleInfo(t.pole);
         return `
-          <article class="deadline-card" data-open-task="${t.id}" data-drag-task="${t.id}" draggable="${state.role === 'bureau'}">
+          <article class="deadline-card" data-open-task="${t.id}" data-drag-task="${t.id}" draggable="${isBureauView()}">
             <div class="deadline-card-head">
               <span class="badge ${getThemeClass(t.theme)}">${escapeHtml(t.theme)}</span>
               ${
@@ -1008,7 +1033,7 @@ function renderCalendarView(tasks) {
 
   // Filtrer les événements visibles (si onglet Bureau, montrer surtout les événements Bureau + compétitions, sinon tout ce qui est autorisé)
   const visibleEvents = state.events.filter((ev) => {
-    if (state.role !== 'bureau' && (ev.bureauOnly || ev.category === 'bureau')) {
+    if (!isBureauView() && (ev.bureauOnly || ev.category === 'bureau')) {
       return false;
     }
     if (state.activePole === 'bureau') {
@@ -1028,14 +1053,14 @@ function renderCalendarView(tasks) {
       <div class="upcoming-events-head">
         <h3>🗓️ Prochains grands événements</h3>
         ${
-          state.role === 'bureau'
+          isBureauView()
             ? `<button type="button" class="btn btn-primary btn-sm" id="btn-new-event">+ Nouvel événement</button>`
             : ''
         }
       </div>
       ${
         upcoming.length === 0
-          ? `<div style="font-size:0.82rem;color:var(--text-muted);">Aucun événement programmé pour le moment.${state.role === 'bureau' ? ' Cliquez sur <strong>+ Nouvel événement</strong> pour ajouter la Coupe de France, la Coupe Junior, vos réunions…' : ''}</div>`
+          ? `<div style="font-size:0.82rem;color:var(--text-muted);">Aucun événement programmé pour le moment.${isBureauView() ? ' Cliquez sur <strong>+ Nouvel événement</strong> pour ajouter la Coupe de France, la Coupe Junior, vos réunions…' : ''}</div>`
           : `<div class="upcoming-events-list">
               ${upcoming
                 .map((ev) => {
@@ -1113,12 +1138,12 @@ function renderCalendarView(tasks) {
         else if (dlCls === 'deadline-soon') cls = 'calendar-event-soon';
       }
       itemsHtml.push(
-        `<button type="button" class="calendar-event ${cls}" data-open-task="${t.id}" data-drag-task="${t.id}" draggable="${state.role === 'bureau'}" title="Deadline : ${escapeHtml(t.title)} (${escapeHtml(t.status)}${t.responsibles ? ' — ' + escapeHtml(t.responsibles) : ''})${state.role === 'bureau' ? ' · Glisser vers un autre jour pour déplacer' : ''}">📌 ${pole.icon} ${escapeHtml(t.title)}</button>`
+        `<button type="button" class="calendar-event ${cls}" data-open-task="${t.id}" data-drag-task="${t.id}" draggable="${isBureauView()}" title="Deadline : ${escapeHtml(t.title)} (${escapeHtml(t.status)}${t.responsibles ? ' — ' + escapeHtml(t.responsibles) : ''})${isBureauView() ? ' · Glisser vers un autre jour pour déplacer' : ''}">📌 ${pole.icon} ${escapeHtml(t.title)}</button>`
       );
     });
 
     const addBtn =
-      state.role === 'bureau'
+      isBureauView()
         ? `<button type="button" class="calendar-add-btn" data-calendar-add-event="${iso}" title="Ajouter un événement le ${formatDateFr(iso)}">+</button>`
         : '';
 
@@ -1178,7 +1203,7 @@ function renderCalendarView(tasks) {
           <span>🗓️ Réunion</span>
           <span>🧪 Tests</span>
           <span>🎪 Démo/Club</span>
-          ${state.role === 'bureau' ? '<span>🔑 Bureau privé</span>' : ''}
+          ${isBureauView() ? '<span>🔑 Bureau privé</span>' : ''}
           <span>📌 Deadline tâche</span>
         </div>
       </div>
@@ -1231,7 +1256,7 @@ function renderCalendarView(tasks) {
     renderAll();
   });
 
-  if (state.role === 'bureau') {
+  if (isBureauView()) {
     setupCalendarDragAndDrop();
   }
 }
@@ -1357,7 +1382,7 @@ function renderPeopleView(tasks) {
             ? `<span class="deadline-badge ${getDeadlineClass(task)}">📅 ${formatDateFr(task.deadline)}</span>`
             : '';
           return `
-            <div class="person-task-row" data-open-task="${task.id}" data-drag-task="${task.id}" draggable="${state.role === 'bureau'}">
+            <div class="person-task-row" data-open-task="${task.id}" data-drag-task="${task.id}" draggable="${isBureauView()}">
               <div class="person-task-top">
                 <span class="badge ${getThemeClass(task.theme)}">${escapeHtml(task.theme)}</span>
                 <span class="badge ${getStatusClass(task.status)}">${escapeHtml(task.status)}</span>
@@ -1452,7 +1477,7 @@ function renderReferentsView(tasks) {
             ? `<span class="deadline-badge ${getDeadlineClass(task)}">📅 ${formatDateFr(task.deadline)}</span>`
             : '';
           return `
-            <div class="person-task-row" data-open-task="${task.id}" data-drag-task="${task.id}" draggable="${state.role === 'bureau'}">
+            <div class="person-task-row" data-open-task="${task.id}" data-drag-task="${task.id}" draggable="${isBureauView()}">
               <div class="person-task-top">
                 <span class="badge ${getThemeClass(task.theme)}">${escapeHtml(task.theme)}</span>
                 <span class="badge ${getStatusClass(task.status)}">${escapeHtml(task.status)}</span>
@@ -1511,7 +1536,7 @@ function renderDoneArchiveView(doneTasks) {
       .map((t) => {
         const pole = getPoleInfo(t.pole);
         return `
-          <article class="deadline-card" data-open-task="${t.id}" data-drag-task="${t.id}" draggable="${state.role === 'bureau'}">
+          <article class="deadline-card" data-open-task="${t.id}" data-drag-task="${t.id}" draggable="${isBureauView()}">
             <div class="deadline-card-head">
               <span class="badge ${getThemeClass(t.theme)}">${escapeHtml(t.theme)}</span>
               <span class="badge status-termine">Terminé</span>
@@ -1737,7 +1762,9 @@ function renderQuickAddView() {
 
 // ==================== MASTER RENDER ====================
 function renderAll() {
-  if (state.role !== 'bureau' && state.activePole === 'bureau') {
+  const effRole = getEffectiveRole();
+
+  if (effRole !== 'bureau' && state.activePole === 'bureau') {
     state.activePole = 'all';
     $$('.pole-tab').forEach((t) => {
       const isAll = t.dataset.pole === 'all';
@@ -1747,7 +1774,7 @@ function renderAll() {
   }
 
   if (
-    state.role === 'membre' &&
+    effRole === 'membre' &&
     (state.activeView === 'table' ||
       state.activeView === 'referents' ||
       state.activeView === 'add')
@@ -1872,9 +1899,9 @@ function openTaskModal(taskId = null, prefillDeadline = '') {
     ? task.pole === 'bureau'
       ? 'Nouvelle tâche Bureau (privée)'
       : 'Nouvelle tâche CDFR'
-    : state.role === 'bureau'
+    : isBureauView()
       ? 'Modifier la tâche (Bureau)'
-      : state.role === 'membre'
+      : getEffectiveRole() === 'membre'
         ? 'Mettre à jour la tâche (Membre)'
         : 'Détails de la tâche (Lecture seule)';
 
@@ -1890,8 +1917,8 @@ function openTaskModal(taskId = null, prefillDeadline = '') {
   $('#task-status').value = task.status;
   $('#task-remarks').value = task.remarks;
 
-  const isBureau = state.role === 'bureau';
-  const canEditMemberFields = state.role === 'membre' || isBureau;
+  const isBureau = isBureauView();
+  const canEditMemberFields = getEffectiveRole() === 'membre' || isBureau;
 
   const allKnown = getKnownNames('all');
   const knownRefs = getKnownNames('referent');
@@ -1941,7 +1968,7 @@ function openTaskModal(taskId = null, prefillDeadline = '') {
 
 function openEventModal(eventId = null, prefillDate = '') {
   const isNew = !eventId;
-  const isBureau = state.role === 'bureau';
+  const isBureau = isBureauView();
   const defaultCat = state.activePole === 'bureau' ? 'bureau' : 'competition';
   const ev = isNew
     ? {
@@ -2149,9 +2176,30 @@ function bindEvents() {
     }
   });
 
+  // Aperçu membre (Bureau uniquement)
+  const togglePreviewMember = () => {
+    if (state.role !== 'bureau') return;
+    state.previewAsMember = !state.previewAsMember;
+    renderAll();
+    showToast(
+      state.previewAsMember
+        ? 'Aperçu Membre activé'
+        : 'Retour en mode Bureau',
+      'info'
+    );
+  };
+  $('#btn-preview-member').addEventListener('click', togglePreviewMember);
+  $('#btn-exit-preview').addEventListener('click', () => {
+    if (!state.previewAsMember) return;
+    state.previewAsMember = false;
+    renderAll();
+    showToast('Retour en mode Bureau', 'info');
+  });
+
   $('#btn-logout').addEventListener('click', async () => {
     await Storage.logout();
     state.role = null;
+    state.previewAsMember = false;
     state.tasks = [];
     state.events = [];
     renderAll();
@@ -2276,7 +2324,7 @@ function bindEvents() {
     draggedTaskForTrash = dragEl.dataset.dragTask;
     e.dataTransfer.setData('text/plain', draggedTaskForTrash);
     e.dataTransfer.effectAllowed = 'move';
-    if (state.role === 'bureau') {
+    if (isBureauView()) {
       trashZone.classList.add('is-dragging-active');
     }
   });
@@ -2287,7 +2335,7 @@ function bindEvents() {
   });
 
   trashZone.addEventListener('dragover', (e) => {
-    if (state.role !== 'bureau') return;
+    if (!isBureauView()) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
     trashZone.classList.add('is-drag-over');
@@ -2300,7 +2348,7 @@ function bindEvents() {
   trashZone.addEventListener('drop', async (e) => {
     e.preventDefault();
     trashZone.classList.remove('is-dragging-active', 'is-drag-over');
-    if (state.role !== 'bureau') return;
+    if (!isBureauView()) return;
     const taskId =
       draggedTaskForTrash || e.dataTransfer.getData('text/plain');
     draggedTaskForTrash = null;
@@ -2362,7 +2410,7 @@ function bindEvents() {
         showToast('Nouvelle tâche créée', 'success');
       } else {
         const patch =
-          state.role === 'bureau'
+          isBureauView()
             ? {
                 pole: $('#task-pole').value,
                 theme: $('#task-theme').value,
