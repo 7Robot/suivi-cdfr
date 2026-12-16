@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=20261216h" />
+  <link rel="stylesheet" href="css/styles.css?v=20261216i" />
 </head>
 <body>
   <!-- ==================== ÉCRAN DE CONNEXION OBLIGATOIRE ==================== -->
@@ -84,11 +84,15 @@
           <span id="theme-icon">🌙</span>
         </button>
 
-        <div class="role-widget">
-          <span class="role-badge role-membre" id="role-badge">🛠️ Membre</span>
-          <button class="btn btn-preview btn-sm hidden" id="btn-preview-member" title="Voir le site comme un membre du club">👀 Aperçu membre</button>
-          <button class="btn btn-ghost btn-sm" id="btn-auth">Changer de rôle</button>
-          <button class="btn btn-danger-ghost btn-sm" id="btn-logout" title="Se déconnecter">Déconnexion</button>
+        <div class="role-dropdown" id="role-dropdown">
+          <button type="button" class="role-badge role-membre role-menu-trigger" id="role-badge" aria-haspopup="true" aria-expanded="false">
+            🛠️ Membre ▾
+          </button>
+          <div class="role-menu hidden" id="role-menu" role="menu">
+            <button type="button" class="role-menu-item hidden" id="btn-preview-member" role="menuitem">👀 Aperçu membre</button>
+            <button type="button" class="role-menu-item" id="btn-auth" role="menuitem">🔄 Changer de rôle</button>
+            <button type="button" class="role-menu-item role-menu-danger" id="btn-logout" role="menuitem">🚪 Déconnexion</button>
+          </div>
         </div>
       </div>
     </div>
@@ -175,26 +179,26 @@
         </select>
       </div>
 
-      <div class="search-box">
+      <div class="search-box bureau-only hidden">
         <span class="search-icon">🔍</span>
         <input type="search" id="filter-search" placeholder="Rechercher une tâche, une remarque..." />
       </div>
 
-      <select id="filter-theme" aria-label="Filtrer par thème">
+      <select id="filter-theme" class="bureau-only hidden" aria-label="Filtrer par thème">
         <option value="">Tous les thèmes</option>
         <option value="Méca">Méca</option>
         <option value="Élec">Élec</option>
         <option value="Code">Code</option>
       </select>
 
-      <select id="filter-status" aria-label="Filtrer par statut">
+      <select id="filter-status" class="bureau-only hidden" aria-label="Filtrer par statut">
         <option value="">Statuts actifs</option>
         <option value="À faire">À faire</option>
         <option value="En cours">En cours</option>
         <option value="En attente">En attente</option>
       </select>
 
-      <select id="filter-priority" aria-label="Filtrer par priorité">
+      <select id="filter-priority" class="bureau-only hidden" aria-label="Filtrer par priorité">
         <option value="">Toutes les priorités</option>
         <option value="Urgente">Urgente</option>
         <option value="Haute">Haute</option>
@@ -202,7 +206,7 @@
         <option value="Basse">Basse</option>
       </select>
 
-      <button class="btn btn-ghost btn-sm" id="btn-reset-filters">Réinitialiser</button>
+      <button class="btn btn-ghost btn-sm bureau-only hidden" id="btn-reset-filters">Réinitialiser</button>
       <button class="btn btn-done-archive btn-sm" id="btn-toggle-done-view" title="Voir les tâches terminées (archivées)">✅ Terminées (<span id="done-archive-count">0</span>)</button>
     </section>
 
@@ -516,6 +520,6 @@
   <!-- Toast notifications -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="js/app.js?v=20261216h"></script>
+  <script type="module" src="js/app.js?v=20261216i"></script>
 </body>
 </html>

@@ -559,17 +559,21 @@ function renderPersonBanner(filteredTasks) {
   const isRefView = state.activeView === 'referents';
 
   banner.classList.remove('hidden');
+  const bureauBannerDetails = isBureauView()
+    ? ` (${filteredTasks.length}) ${renderMemberStatusControl(person)}`
+    : '';
+  const bureauBannerSub = isBureauView()
+    ? `<div class="person-banner-sub">En cours : <strong>${inProgressCount}</strong> · Terminées : <strong>${doneCount}/${filteredTasks.length}</strong></div>`
+    : '';
+
   banner.innerHTML = `
     <div class="person-banner-left">
       <div class="person-avatar">${escapeHtml(initials)}</div>
       <div>
         <div class="person-banner-title">
-          ${isRefView ? `Tâches encadrées par ${escapeHtml(person)} (Référent 2A)` : `Tâches attitrées de ${escapeHtml(person)}`} (${filteredTasks.length})
-          ${renderMemberStatusControl(person)}
+          ${isRefView ? `Tâches encadrées par ${escapeHtml(person)} (Référent 2A)` : escapeHtml(person)}${bureauBannerDetails}
         </div>
-        <div class="person-banner-sub">
-          En cours : <strong>${inProgressCount}</strong> · Terminées : <strong>${doneCount}/${filteredTasks.length}</strong>
-        </div>
+        ${bureauBannerSub}
       </div>
     </div>
     <button type="button" class="btn btn-ghost btn-sm" id="btn-clear-person">✕ Afficher tout le club</button>
@@ -623,22 +627,23 @@ function renderRoleUI() {
   const previewBtn = $('#btn-preview-member');
   const previewBanner = $('#preview-banner');
 
-  badge.className = `role-badge role-${effRole}`;
+  badge.className = `role-badge role-${effRole} role-menu-trigger`;
 
   if (effRole === 'bureau') {
-    badge.textContent = '🔑 Bureau';
+    badge.textContent = '🔑 Bureau ▾';
     banner.innerHTML =
       'Connecté en tant que <strong>Bureau</strong> : accès complet (modification des <strong>deadlines</strong>, création/suppression de tâches, statuts des membres).';
   } else {
-    badge.textContent = state.previewAsMember ? '👀 Membre (aperçu)' : '🛠️ Membre';
+    badge.textContent = state.previewAsMember
+      ? '👀 Membre (aperçu) ▾'
+      : '🛠️ Membre ▾';
     banner.innerHTML =
       'Connecté en tant que <strong>Membre</strong> : vous pouvez mettre à jour les <strong>statuts</strong> et <strong>remarques</strong>. Les <strong>deadlines</strong> restent verrouillées 🔒 pour le Bureau.';
   }
 
-  // Bouton Aperçu Membre visible uniquement pour le vrai Bureau
+  // Option Aperçu Membre dans le menu déroulant (uniquement pour le vrai Bureau)
   if (state.role === 'bureau') {
     previewBtn.classList.remove('hidden');
-    previewBtn.classList.toggle('active', state.previewAsMember);
     previewBtn.textContent = state.previewAsMember
       ? '↩️ Revenir en Bureau'
       : '👀 Aperçu membre';
@@ -1410,7 +1415,7 @@ function renderPeopleView(tasks) {
               <div class="person-avatar">${escapeHtml(initials)}</div>
               <div>
                 <h3 class="person-card-name">${escapeHtml(name)}</h3>
-                <div class="person-card-stats">${items.length} tâche(s) · ${inProgress} en cours · ${done} terminée(s)</div>
+                ${isBureauView() ? `<div class="person-card-stats">${items.length} tâche(s) · ${inProgress} en cours · ${done} terminée(s)</div>` : ''}
               </div>
             </div>
             <div class="person-card-actions">
@@ -1999,6 +2004,12 @@ function renderAll() {
   ) {
     state.activeView = 'kanban';
   }
+  if (effRole === 'membre') {
+    state.filters.search = '';
+    state.filters.theme = '';
+    state.filters.status = '';
+    state.filters.priority = '';
+  }
   $$('.view-btn').forEach((b) => {
     b.classList.toggle(
       'active',
@@ -2333,6 +2344,9 @@ function bindEvents() {
 
     try {
       state.role = await Storage.login(role, password);
+      state.previewAsMember = false;
+      state.showDoneArchive = false;
+      if (state.role === 'membre') state.activeView = 'kanban';
       $('#gate-password').value = '';
       await loadProtectedData();
       renderAll();
@@ -2361,8 +2375,32 @@ function bindEvents() {
     });
   });
 
+  // Menu déroulant du bouton rôle (Bureau / Membre)
+  const roleMenu = $('#role-menu');
+  const roleTrigger = $('#role-badge');
+  const closeRoleMenu = () => {
+    roleMenu.classList.add('hidden');
+    roleTrigger.setAttribute('aria-expanded', 'false');
+  };
+
+  roleTrigger.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isHidden = roleMenu.classList.toggle('hidden');
+    roleTrigger.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#role-dropdown')) {
+      closeRoleMenu();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeRoleMenu();
+  });
+
   // Auth modal
   $('#btn-auth').addEventListener('click', () => {
+    closeRoleMenu();
     $('#auth-password').value = '';
     $('#auth-error').classList.add('hidden');
     $('#auth-hint').textContent = Storage.isCloudMode()
@@ -2381,6 +2419,9 @@ function bindEvents() {
 
     try {
       state.role = await Storage.login(role, password);
+      state.previewAsMember = false;
+      state.showDoneArchive = false;
+      if (state.role === 'membre') state.activeView = 'kanban';
       closeModal('modal-auth');
       await loadProtectedData();
       renderAll();
@@ -2398,8 +2439,13 @@ function bindEvents() {
 
   // Aperçu membre (Bureau uniquement)
   const togglePreviewMember = () => {
+    closeRoleMenu();
     if (state.role !== 'bureau') return;
     state.previewAsMember = !state.previewAsMember;
+    if (state.previewAsMember) {
+      state.activeView = 'kanban';
+      state.showDoneArchive = false;
+    }
     renderAll();
     showToast(
       state.previewAsMember
@@ -2417,6 +2463,7 @@ function bindEvents() {
   });
 
   $('#btn-logout').addEventListener('click', async () => {
+    closeRoleMenu();
     await Storage.logout();
     state.role = null;
     state.previewAsMember = false;
