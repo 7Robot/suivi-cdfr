@@ -31,7 +31,6 @@ Deno.serve(async (req) => {
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
     const brevoKey = Deno.env.get('BREVO_API_KEY');
     const senderEmail = Deno.env.get('SENDER_EMAIL') || '7robot.n7@gmail.com';
 
@@ -68,9 +67,8 @@ Deno.serve(async (req) => {
     }
 
     const { memberId } = await req.json();
-    const adminClient = createClient(supabaseUrl, serviceRoleKey);
 
-    const { data: member, error: memErr } = await adminClient
+    const { data: member, error: memErr } = await userClient
       .from('cdfr_members')
       .select('*')
       .eq('id', memberId)
