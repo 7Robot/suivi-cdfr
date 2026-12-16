@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=20261216" />
+  <link rel="stylesheet" href="css/styles.css?v=20261216b" />
 </head>
 <body>
   <!-- ==================== ÉCRAN DE CONNEXION OBLIGATOIRE ==================== -->
@@ -179,11 +179,10 @@
       </select>
 
       <select id="filter-status" aria-label="Filtrer par statut">
-        <option value="">Tous les statuts</option>
+        <option value="">Statuts actifs</option>
         <option value="À faire">À faire</option>
         <option value="En cours">En cours</option>
         <option value="En attente">En attente</option>
-        <option value="Terminé">Terminé</option>
       </select>
 
       <select id="filter-priority" aria-label="Filtrer par priorité">
@@ -195,6 +194,7 @@
       </select>
 
       <button class="btn btn-ghost btn-sm" id="btn-reset-filters">Réinitialiser</button>
+      <button class="btn btn-done-archive btn-sm" id="btn-toggle-done-view" title="Voir les tâches terminées (archivées)">✅ Terminées (<span id="done-archive-count">0</span>)</button>
     </section>
 
     <!-- Active person summary banner -->
@@ -446,6 +446,6 @@
   <!-- Toast notifications -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="js/app.js?v=20261216"></script>
+  <script type="module" src="js/app.js?v=20261216b"></script>
 </body>
 </html>

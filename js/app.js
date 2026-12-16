@@ -15,7 +15,8 @@ const state = {
     memberStatuses: {},
   },
   activePole: 'all',
-  activeView: 'table', // 'table' | 'kanban' | 'deadlines' | 'calendar' | 'people'
+  activeView: 'table', // 'table' | 'kanban' | 'deadlines' | 'calendar' | 'people' | 'referents'
+  showDoneArchive: false,
   calendarYear: nowInit.getFullYear(),
   calendarMonth: nowInit.getMonth(), // 0..11
   calendarShowEvents: true,
@@ -223,7 +224,7 @@ function renderPersonChips(raw) {
 }
 
 // ==================== FILTERING ====================
-function getFilteredTasks() {
+function getFilteredTasks(includeDone = false) {
   const q = state.filters.search.trim().toLowerCase();
   return state.tasks.filter((t) => {
     if (state.activePole === 'all') {
@@ -231,6 +232,7 @@ function getFilteredTasks() {
     } else if (t.pole !== state.activePole) {
       return false;
     }
+    if (!includeDone && t.status === 'Terminé') return false;
     if (state.filters.theme && t.theme !== state.filters.theme) return false;
     if (state.filters.status && t.status !== state.filters.status) return false;
     if (state.filters.priority && t.priority !== state.filters.priority) return false;
@@ -577,8 +579,9 @@ function renderTableView(tasks) {
 function renderKanbanView(tasks) {
   const container = $('#view-container');
   const canDrag = state.role === 'membre' || state.role === 'bureau';
+  const activeStatuses = STATUSES.filter((s) => s !== 'Terminé');
 
-  const colsHtml = STATUSES.map((status) => {
+  const colsHtml = activeStatuses.map((status) => {
     const colTasks = tasks.filter((t) => t.status === status);
     const cardsHtml = colTasks
       .map((t) => {
@@ -1187,6 +1190,59 @@ function renderReferentsView(tasks) {
   container.innerHTML = `<div class="people-grid">${cardsHtml}</div>`;
 }
 
+// ==================== RENDERING: DONE ARCHIVE VIEW ====================
+function renderDoneArchiveView(doneTasks) {
+  const container = $('#view-container');
+  const headerHtml = `
+    <div class="done-archive-header">
+      <div>
+        <h2>✅ Tâches terminées (${doneTasks.length})</h2>
+        <div style="font-size:0.8rem;color:var(--text-muted);">
+          Cliquez sur une tâche pour voir ses détails ou la repasser en cours si besoin.
+        </div>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-back-active">← Retour aux tâches actives</button>
+    </div>
+  `;
+
+  if (doneTasks.length === 0) {
+    container.innerHTML =
+      headerHtml +
+      `<div class="empty-state">Aucune tâche terminée pour les filtres actuels.</div>`;
+  } else {
+    const cardsHtml = doneTasks
+      .map((t) => {
+        const pole = getPoleInfo(t.pole);
+        return `
+          <article class="deadline-card" data-open-task="${t.id}">
+            <div class="deadline-card-head">
+              <span class="badge ${getThemeClass(t.theme)}">${escapeHtml(t.theme)}</span>
+              <span class="badge status-termine">Terminé</span>
+            </div>
+            <div class="deadline-card-title">${escapeHtml(t.title)}</div>
+            <div class="deadline-card-meta">
+              <span>${pole.icon} ${escapeHtml(pole.shortLabel)}</span>
+              ${t.deadline ? `<span class="deadline-badge deadline-ok">📅 ${formatDateFr(t.deadline)}</span>` : ''}
+            </div>
+            <div class="deadline-card-meta">
+              <span>👤 ${escapeHtml(t.responsibles || 'Non assigné')}${t.referent2A ? ` · 🎓 Réf. : ${escapeHtml(t.referent2A)}` : ''}</span>
+              <span class="badge ${getPriorityClass(t.priority)}">${escapeHtml(t.priority)}</span>
+            </div>
+            ${t.remarks ? `<div class="kanban-card-remark">💬 ${escapeHtml(t.remarks)}</div>` : ''}
+          </article>
+        `;
+      })
+      .join('');
+    container.innerHTML =
+      headerHtml + `<div class="deadline-list">${cardsHtml}</div>`;
+  }
+
+  $('#btn-back-active').addEventListener('click', () => {
+    state.showDoneArchive = false;
+    renderAll();
+  });
+}
+
 // ==================== MASTER RENDER ====================
 function renderAll() {
   if (state.role !== 'bureau' && state.activePole === 'bureau') {
@@ -1205,8 +1261,12 @@ function renderAll() {
     state.activeView = 'kanban';
   }
   $$('.view-btn').forEach((b) => {
-    b.classList.toggle('active', b.dataset.view === state.activeView);
+    b.classList.toggle(
+      'active',
+      !state.showDoneArchive && b.dataset.view === state.activeView
+    );
   });
+  $('#btn-toggle-done-view').classList.toggle('active', state.showDoneArchive);
 
   renderRoleUI();
   if (!state.role) return;
@@ -1215,16 +1275,30 @@ function renderAll() {
   populateThemeFilter();
   populatePersonFilter();
 
-  const filtered = getFilteredTasks();
-  renderPersonBanner(filtered);
-  renderKPIs(filtered);
+  const allMatching = getFilteredTasks(true);
+  const activeTasks = allMatching.filter((t) => t.status !== 'Terminé');
+  const doneTasks = allMatching.filter((t) => t.status === 'Terminé');
 
-  if (state.activeView === 'table') renderTableView(filtered);
-  else if (state.activeView === 'kanban') renderKanbanView(filtered);
-  else if (state.activeView === 'deadlines') renderDeadlinesView(filtered);
-  else if (state.activeView === 'calendar') renderCalendarView(filtered);
-  else if (state.activeView === 'referents') renderReferentsView(filtered);
-  else renderPeopleView(filtered);
+  $('#done-archive-count').textContent = doneTasks.length;
+
+  renderPersonBanner(state.showDoneArchive ? doneTasks : activeTasks);
+  renderKPIs(allMatching);
+
+  if (state.showDoneArchive) {
+    renderDoneArchiveView(doneTasks);
+  } else if (state.activeView === 'table') {
+    renderTableView(activeTasks);
+  } else if (state.activeView === 'kanban') {
+    renderKanbanView(activeTasks);
+  } else if (state.activeView === 'deadlines') {
+    renderDeadlinesView(activeTasks);
+  } else if (state.activeView === 'calendar') {
+    renderCalendarView(activeTasks);
+  } else if (state.activeView === 'referents') {
+    renderReferentsView(activeTasks);
+  } else {
+    renderPeopleView(activeTasks);
+  }
 
   $('#last-updated').textContent = `Mis à jour à ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
 }
@@ -1584,11 +1658,18 @@ function bindEvents() {
   // View switcher
   $$('.view-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
+      state.showDoneArchive = false;
       $$('.view-btn').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       state.activeView = btn.dataset.view;
       renderAll();
     });
+  });
+
+  // Bouton dédié "Tâches terminées" (à part)
+  $('#btn-toggle-done-view').addEventListener('click', () => {
+    state.showDoneArchive = !state.showDoneArchive;
+    renderAll();
   });
 
   // Filters

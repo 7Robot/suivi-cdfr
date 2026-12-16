@@ -335,6 +335,43 @@ html, body {
   background: var(--red-soft);
 }
 
+.btn-done-archive {
+  background: var(--green-soft);
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 35%, transparent);
+  margin-left: auto;
+}
+
+.btn-done-archive:hover {
+  background: color-mix(in srgb, var(--green) 24%, transparent);
+}
+
+.btn-done-archive.active {
+  background: var(--green);
+  color: #fff;
+  border-color: var(--green);
+}
+
+.done-archive-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.85rem 1.1rem;
+  margin-bottom: 1rem;
+  border-radius: var(--radius);
+  background: var(--green-soft);
+  border: 1px solid color-mix(in srgb, var(--green) 35%, transparent);
+}
+
+.done-archive-header h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
 .icon-btn {
   background: transparent;
   border: none;
@@ -1040,7 +1077,7 @@ html, body {
 /* ==================== KANBAN VIEW ==================== */
 .kanban-board {
   display: grid;
-  grid-template-columns: repeat(4, minmax(250px, 1fr));
+  grid-template-columns: repeat(3, minmax(250px, 1fr));
   gap: 1rem;
   align-items: start;
   overflow-x: auto;
