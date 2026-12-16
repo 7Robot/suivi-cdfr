@@ -371,23 +371,20 @@ export const Storage = {
     if (error) throw error;
   },
 
-  async sendTestEmail(member, role) {
+  async invokeMailFunction(body, role) {
     if (role !== 'bureau') {
-      throw new Error('Seul le Bureau peut envoyer un mail de test.');
-    }
-    if (!member.email) {
-      throw new Error(`Aucune adresse mail renseignée pour ${member.firstName}.`);
+      throw new Error('Seul le Bureau peut envoyer des mails.');
     }
     const sb = await getSupabase();
     const { data, error } = await sb.functions.invoke('send-deadline-mail', {
-      body: { mode: 'test', memberId: member.id },
+      body,
     });
     if (error) {
       let detail = error.message;
       try {
         if (error.context && typeof error.context.json === 'function') {
-          const body = await error.context.json();
-          if (body?.error) detail = body.error;
+          const parsed = await error.context.json();
+          if (parsed?.error) detail = parsed.error;
         }
       } catch {
         // ignore
@@ -398,5 +395,26 @@ export const Storage = {
       throw new Error(data.error);
     }
     return data;
+  },
+
+  async sendTestEmail(member, role) {
+    if (!member.email) {
+      throw new Error(`Aucune adresse mail renseignée pour ${member.firstName}.`);
+    }
+    return this.invokeMailFunction({ mode: 'test', memberId: member.id }, role);
+  },
+
+  async sendMemberRecapEmail(member, role) {
+    if (!member.email) {
+      throw new Error(`Aucune adresse mail renseignée pour ${member.firstName}.`);
+    }
+    return this.invokeMailFunction(
+      { mode: 'recap-one', memberId: member.id },
+      role
+    );
+  },
+
+  async sendAllRecapEmails(role) {
+    return this.invokeMailFunction({ mode: 'recap-all' }, role);
   },
 };

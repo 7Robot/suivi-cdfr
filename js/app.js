@@ -1668,9 +1668,10 @@ function renderDirectoryView() {
 
       const remindersOn = m.mailReminders !== false;
       const reminderBtn = `<button type="button" class="reminder-toggle-btn ${remindersOn ? 'is-on' : 'is-off'}" data-toggle-member-reminder="${m.id}" title="Cliquer pour activer / désactiver les rappels automatiques de deadline">${remindersOn ? '🔔 Actifs' : '🔕 Désactivés'}</button>`;
-      const testMailBtn = m.email
-        ? `<button type="button" class="btn btn-ghost btn-sm" data-test-member-mail="${m.id}" title="Envoyer un mail de test à ${escapeHtml(m.email)}">✉️ Tester</button>`
-        : `<button type="button" class="btn btn-ghost btn-sm" disabled title="Ajoutez un mail étudiant pour tester">✉️ Tester</button>`;
+      const recapMailBtn =
+        m.email && taskCount > 0
+          ? `<button type="button" class="btn btn-ghost btn-sm" data-recap-member-mail="${m.id}" title="Envoyer le récapitulatif de ses ${taskCount} tâche(s) à ${escapeHtml(m.email)}">📨 Ses tâches</button>`
+          : `<button type="button" class="btn btn-ghost btn-sm" disabled title="${!m.email ? 'Ajoutez un mail pour envoyer' : 'Aucune tâche active assignée'}">📨 Ses tâches</button>`;
 
       return `
         <tr>
@@ -1684,7 +1685,7 @@ function renderDirectoryView() {
           <td><span class="badge prio-moyenne">${taskCount} active(s)</span></td>
           <td>
             <div class="directory-row-actions">
-              ${testMailBtn}
+              ${recapMailBtn}
               <button type="button" class="icon-btn" data-open-member="${m.id}" title="Modifier ce membre">✏️</button>
             </div>
           </td>
@@ -1703,13 +1704,14 @@ function renderDirectoryView() {
           </div>
         </div>
         <div class="directory-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-send-all-recap" title="Envoyer à chaque membre (avec mail et rappels activés) la liste de ses tâches assignées">📨 Envoyer les tâches à tous</button>
           ${
             missingFromTasks.length > 0
               ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-sync-members-from-tasks" title="Pré-remplir les prénoms déjà présents dans les tâches">⚡ Pré-remplir (${missingFromTasks.length})</button>`
               : ''
           }
           <button type="button" class="btn btn-ghost btn-sm" id="btn-export-members-csv">⬇️ Export CSV</button>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-new-member">+ Ajouter un membre</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-new-member">+ Ajouter un membre</button>
         </div>
       </div>
       ${
@@ -1744,6 +1746,51 @@ function renderDirectoryView() {
 
   $('#btn-new-member').addEventListener('click', () => openMemberModal(null));
   $('#btn-export-members-csv').addEventListener('click', exportMembersCsv);
+
+  const sendAllBtn = $('#btn-send-all-recap');
+  if (sendAllBtn) {
+    sendAllBtn.addEventListener('click', async () => {
+      const eligible = state.members.filter((m) => {
+        if (!m.email || m.mailReminders === false) return false;
+        return state.tasks.some(
+          (t) =>
+            t.status !== 'Terminé' &&
+            t.pole !== 'bureau' &&
+            taskMatchesPerson(t, m.firstName, 'responsible')
+        );
+      });
+      if (eligible.length === 0) {
+        showToast(
+          'Aucun membre éligible (vérifiez les mails, rappels actifs et tâches assignées).',
+          'info'
+        );
+        return;
+      }
+      const namesList = eligible.map((m) => m.firstName).join(', ');
+      if (
+        !confirm(
+          `Envoyer par mail le récapitulatif de leurs tâches à ${eligible.length} membre(s) (${namesList}) ?`
+        )
+      ) {
+        return;
+      }
+      sendAllBtn.disabled = true;
+      const prevText = sendAllBtn.textContent;
+      sendAllBtn.textContent = 'Envoi en cours...';
+      try {
+        const res = await Storage.sendAllRecapEmails(state.role);
+        showToast(
+          `📨 ${res.sentCount} mail(s) envoyé(s) avec succès !`,
+          'success'
+        );
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        sendAllBtn.disabled = false;
+        sendAllBtn.textContent = prevText;
+      }
+    });
+  }
 
   const syncBtn = $('#btn-sync-members-from-tasks');
   if (syncBtn) {
@@ -2796,25 +2843,28 @@ function bindEvents() {
       }
       return;
     }
-    const testMailBtn = e.target.closest('[data-test-member-mail]');
-    if (testMailBtn) {
+    const recapMailBtn = e.target.closest('[data-recap-member-mail]');
+    if (recapMailBtn) {
       e.stopPropagation();
-      const id = testMailBtn.dataset.testMemberMail;
+      const id = recapMailBtn.dataset.recapMemberMail;
       const m = state.members.find((x) => x.id === id);
       if (m) {
-        testMailBtn.disabled = true;
-        const prevText = testMailBtn.textContent;
-        testMailBtn.textContent = 'Envoi...';
-        Storage.sendTestEmail(m, state.role)
-          .then(() => {
-            showToast(`Mail de test envoyé à ${m.email} !`, 'success');
+        recapMailBtn.disabled = true;
+        const prevText = recapMailBtn.textContent;
+        recapMailBtn.textContent = 'Envoi...';
+        Storage.sendMemberRecapEmail(m, state.role)
+          .then((res) => {
+            showToast(
+              `📨 Récapitulatif (${res.count} tâche(s)) envoyé à ${m.email} !`,
+              'success'
+            );
           })
           .catch((err) => {
             showToast(err.message, 'error');
           })
           .finally(() => {
-            testMailBtn.disabled = false;
-            testMailBtn.textContent = prevText;
+            recapMailBtn.disabled = false;
+            recapMailBtn.textContent = prevText;
           });
       }
       return;
