@@ -1972,10 +1972,66 @@ html, body {
   background: var(--primary-soft);
 }
 
+/* ==================== TRASH DROPZONE (BUREAU) ==================== */
+.trash-dropzone {
+  position: fixed;
+  bottom: 1.4rem;
+  right: 1.4rem;
+  z-index: 90;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 2px dashed var(--border);
+  color: var(--text-muted);
+  box-shadow: var(--shadow);
+  transition: all 0.18s ease;
+  user-select: none;
+}
+
+.trash-icon {
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.trash-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  max-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  opacity: 0;
+  transition: max-width 0.2s ease, opacity 0.18s ease;
+}
+
+.trash-dropzone:hover .trash-label,
+.trash-dropzone.is-dragging-active .trash-label,
+.trash-dropzone.is-drag-over .trash-label {
+  max-width: 200px;
+  opacity: 1;
+}
+
+.trash-dropzone.is-dragging-active {
+  border-color: var(--red);
+  color: var(--red);
+  background: var(--red-soft);
+  transform: scale(1.04);
+}
+
+.trash-dropzone.is-drag-over {
+  border-style: solid;
+  border-color: var(--red);
+  background: var(--red);
+  color: #fff;
+  transform: scale(1.1);
+}
+
 /* ==================== TOASTS ==================== */
 .toast-container {
   position: fixed;
-  bottom: 1.25rem;
+  bottom: 5rem;
   right: 1.25rem;
   z-index: 200;
   display: flex;

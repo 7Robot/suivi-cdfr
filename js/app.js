@@ -739,7 +739,7 @@ function renderTableView(tasks) {
           : '<span style="opacity:0.45">+ Ajouter une remarque</span>';
 
         return `
-          <tr data-task-row="${t.id}">
+          <tr data-task-row="${t.id}" data-drag-task="${t.id}" draggable="${state.role === 'bureau'}">
             <td><span class="badge ${getThemeClass(t.theme)}">${escapeHtml(t.theme)}</span></td>
             <td class="task-title-cell">
               ${escapeHtml(t.title)}
@@ -828,7 +828,7 @@ function renderKanbanView(tasks) {
           ? `<span class="deadline-badge ${getDeadlineClass(t)}">📅 ${formatDateFr(t.deadline)}</span>`
           : '';
         return `
-          <article class="kanban-card" data-open-task="${t.id}" data-task-id="${t.id}" draggable="${canDrag}">
+          <article class="kanban-card" data-open-task="${t.id}" data-task-id="${t.id}" data-drag-task="${t.id}" draggable="${canDrag}">
             <div class="kanban-card-top">
               <span class="badge ${getThemeClass(t.theme)}">${escapeHtml(t.theme)}</span>
               <span class="badge ${getPriorityClass(t.priority)}">${escapeHtml(t.priority)}</span>
@@ -934,7 +934,7 @@ function renderDeadlinesView(tasks) {
       .map((t) => {
         const pole = getPoleInfo(t.pole);
         return `
-          <article class="deadline-card" data-open-task="${t.id}">
+          <article class="deadline-card" data-open-task="${t.id}" data-drag-task="${t.id}" draggable="${state.role === 'bureau'}">
             <div class="deadline-card-head">
               <span class="badge ${getThemeClass(t.theme)}">${escapeHtml(t.theme)}</span>
               ${
@@ -1298,7 +1298,7 @@ function renderPeopleView(tasks) {
             ? `<span class="deadline-badge ${getDeadlineClass(task)}">📅 ${formatDateFr(task.deadline)}</span>`
             : '';
           return `
-            <div class="person-task-row" data-open-task="${task.id}">
+            <div class="person-task-row" data-open-task="${task.id}" data-drag-task="${task.id}" draggable="${state.role === 'bureau'}">
               <div class="person-task-top">
                 <span class="badge ${getThemeClass(task.theme)}">${escapeHtml(task.theme)}</span>
                 <span class="badge ${getStatusClass(task.status)}">${escapeHtml(task.status)}</span>
@@ -1393,7 +1393,7 @@ function renderReferentsView(tasks) {
             ? `<span class="deadline-badge ${getDeadlineClass(task)}">📅 ${formatDateFr(task.deadline)}</span>`
             : '';
           return `
-            <div class="person-task-row" data-open-task="${task.id}">
+            <div class="person-task-row" data-open-task="${task.id}" data-drag-task="${task.id}" draggable="${state.role === 'bureau'}">
               <div class="person-task-top">
                 <span class="badge ${getThemeClass(task.theme)}">${escapeHtml(task.theme)}</span>
                 <span class="badge ${getStatusClass(task.status)}">${escapeHtml(task.status)}</span>
@@ -1452,7 +1452,7 @@ function renderDoneArchiveView(doneTasks) {
       .map((t) => {
         const pole = getPoleInfo(t.pole);
         return `
-          <article class="deadline-card" data-open-task="${t.id}">
+          <article class="deadline-card" data-open-task="${t.id}" data-drag-task="${t.id}" draggable="${state.role === 'bureau'}">
             <div class="deadline-card-head">
               <span class="badge ${getThemeClass(t.theme)}">${escapeHtml(t.theme)}</span>
               <span class="badge status-termine">Terminé</span>
@@ -2204,6 +2204,62 @@ function bindEvents() {
     const trigger = e.target.closest('[data-open-task]');
     if (trigger) {
       openTaskModal(trigger.dataset.openTask);
+    }
+  });
+
+  // Corbeille flottante drag & drop (Bureau uniquement)
+  let draggedTaskForTrash = null;
+  const trashZone = $('#trash-dropzone');
+
+  viewContainer.addEventListener('dragstart', (e) => {
+    const dragEl = e.target.closest('[data-drag-task]');
+    if (!dragEl) return;
+    draggedTaskForTrash = dragEl.dataset.dragTask;
+    e.dataTransfer.setData('text/plain', draggedTaskForTrash);
+    e.dataTransfer.effectAllowed = 'move';
+    if (state.role === 'bureau') {
+      trashZone.classList.add('is-dragging-active');
+    }
+  });
+
+  viewContainer.addEventListener('dragend', () => {
+    draggedTaskForTrash = null;
+    trashZone.classList.remove('is-dragging-active', 'is-drag-over');
+  });
+
+  trashZone.addEventListener('dragover', (e) => {
+    if (state.role !== 'bureau') return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    trashZone.classList.add('is-drag-over');
+  });
+
+  trashZone.addEventListener('dragleave', () => {
+    trashZone.classList.remove('is-drag-over');
+  });
+
+  trashZone.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    trashZone.classList.remove('is-dragging-active', 'is-drag-over');
+    if (state.role !== 'bureau') return;
+    const taskId =
+      draggedTaskForTrash || e.dataTransfer.getData('text/plain');
+    draggedTaskForTrash = null;
+    if (!taskId) return;
+
+    const task = state.tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    if (!confirm(`Supprimer définitivement la tâche « ${task.title} » ?`)) {
+      return;
+    }
+
+    try {
+      await Storage.deleteTask(taskId, state.role);
+      state.tasks = state.tasks.filter((t) => t.id !== taskId);
+      renderAll();
+      showToast(`Tâche « ${task.title} » supprimée`, 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
     }
   });
 

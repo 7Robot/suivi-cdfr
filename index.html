@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=20261216c" />
+  <link rel="stylesheet" href="css/styles.css?v=20261216d" />
 </head>
 <body>
   <!-- ==================== ÉCRAN DE CONNEXION OBLIGATOIRE ==================== -->
@@ -446,9 +446,15 @@
     </div>
   </div>
 
+  <!-- Corbeille flottante drag & drop (Bureau uniquement) -->
+  <div id="trash-dropzone" class="trash-dropzone bureau-only hidden" aria-label="Zone de suppression par glisser-déposer" title="Glissez une tâche ici pour la supprimer">
+    <span class="trash-icon">🗑️</span>
+    <span class="trash-label">Glisser ici pour supprimer</span>
+  </div>
+
   <!-- Toast notifications -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="js/app.js?v=20261216c"></script>
+  <script type="module" src="js/app.js?v=20261216d"></script>
 </body>
 </html>
