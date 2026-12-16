@@ -380,8 +380,24 @@ export const Storage = {
       throw new Error('Seul le Bureau peut envoyer des mails.');
     }
     const sb = await getSupabase();
+    let {
+      data: { session },
+    } = await sb.auth.getSession();
+
+    // Rafraîchir automatiquement le token s'il est expiré ou proche d'expirer
+    if (
+      !session?.access_token ||
+      (session.expires_at && session.expires_at * 1000 < Date.now() + 60_000)
+    ) {
+      const refreshed = await sb.auth.refreshSession();
+      session = refreshed.data?.session || session;
+    }
+
     const { data, error } = await sb.functions.invoke('send-deadline-mail', {
       body,
+      headers: session?.access_token
+        ? { Authorization: `Bearer ${session.access_token}` }
+        : undefined,
     });
     if (error) {
       let detail = error.message;
