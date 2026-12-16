@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=20261216u" />
+  <link rel="stylesheet" href="css/styles.css?v=20261216v" />
 </head>
 <body>
   <!-- ==================== ÉCRAN DE CONNEXION OBLIGATOIRE ==================== -->
@@ -72,6 +72,9 @@
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
+        <button type="button" class="mobile-menu-btn" id="btn-mobile-menu" aria-label="Ouvrir le menu" aria-expanded="false">
+          ☰
+        </button>
         <img src="assets/logo-7robot.svg" alt="Logo 7robot" class="brand-logo-img" />
         <div class="brand-text">
           <h1>7robot <span class="badge-season" id="season-badge">CDFR 2026-2027</span></h1>
@@ -220,6 +223,71 @@
       </div>
     </footer>
   </main>
+  <!-- ==================== TIROIR MOBILE (MENU HAMBURGER) ==================== -->
+  <div class="mobile-drawer-backdrop hidden" id="mobile-drawer-backdrop">
+    <aside class="mobile-drawer" id="mobile-drawer" aria-label="Menu mobile">
+      <div class="mobile-drawer-header">
+        <div class="mobile-drawer-brand">
+          <img src="assets/logo-7robot.svg" alt="Logo 7robot" class="brand-logo-img" />
+          <strong>7robot CDFR</strong>
+        </div>
+        <button type="button" class="icon-btn" id="btn-close-mobile-menu" aria-label="Fermer le menu">✕</button>
+      </div>
+
+      <div class="mobile-drawer-body">
+        <div class="mobile-drawer-countdown" id="mobile-countdown-text">Chargement...</div>
+
+        <button type="button" class="btn btn-primary mobile-drawer-cta bureau-only hidden" id="btn-mobile-new-task">+ Nouvelle tâche</button>
+
+        <div class="mobile-drawer-section">
+          <div class="mobile-drawer-label">Pôles</div>
+          <button type="button" class="mobile-nav-item active" data-mobile-pole="all">📋 Tous les pôles</button>
+          <button type="button" class="mobile-nav-item" data-mobile-pole="robot-principal">🤖 Robot Principal</button>
+          <button type="button" class="mobile-nav-item" data-mobile-pole="pamis">⚡ PAMIs</button>
+          <button type="button" class="mobile-nav-item" data-mobile-pole="zone-de-calcul">🧠 Zone de Calcul</button>
+          <button type="button" class="mobile-nav-item bureau-only hidden" data-mobile-pole="bureau">🔑 Bureau (privé)</button>
+        </div>
+
+        <div class="mobile-drawer-section">
+          <div class="mobile-drawer-label">Vues</div>
+          <button type="button" class="mobile-nav-item bureau-only hidden" data-mobile-view="table">📋 Tableau</button>
+          <button type="button" class="mobile-nav-item" data-mobile-view="kanban">🗂️ Kanban</button>
+          <button type="button" class="mobile-nav-item" data-mobile-view="deadlines">📅 Deadlines</button>
+          <button type="button" class="mobile-nav-item" data-mobile-view="calendar">📆 Calendrier</button>
+          <button type="button" class="mobile-nav-item" data-mobile-view="people">👤 Par membre</button>
+          <button type="button" class="mobile-nav-item bureau-only hidden" data-mobile-view="referents">🎓 Référents</button>
+          <button type="button" class="mobile-nav-item bureau-only hidden" data-mobile-view="directory">📇 Annuaire</button>
+          <button type="button" class="mobile-nav-item" id="btn-mobile-done-view">✅ Tâches terminées (<span id="mobile-done-count">0</span>)</button>
+        </div>
+
+        <div class="mobile-drawer-section">
+          <div class="mobile-drawer-label">Préférences</div>
+          <button type="button" class="mobile-nav-item" id="btn-mobile-theme">🌙 Changer de thème</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ==================== BARRE DE NAVIGATION BASSE MOBILE ==================== -->
+  <nav class="mobile-bottom-nav" aria-label="Navigation rapide mobile">
+    <button type="button" class="mobile-bottom-btn" data-mobile-view="kanban">
+      <span class="mobile-bottom-icon">🗂️</span>
+      <span>Kanban</span>
+    </button>
+    <button type="button" class="mobile-bottom-btn" data-mobile-view="deadlines">
+      <span class="mobile-bottom-icon">📅</span>
+      <span>Deadlines</span>
+    </button>
+    <button type="button" class="mobile-bottom-btn" data-mobile-view="calendar">
+      <span class="mobile-bottom-icon">📆</span>
+      <span>Calendrier</span>
+    </button>
+    <button type="button" class="mobile-bottom-btn" data-mobile-view="people">
+      <span class="mobile-bottom-icon">👤</span>
+      <span>Membres</span>
+    </button>
+  </nav>
+
   </div><!-- /#app-shell -->
 
   <!-- ==================== MODAL: AUTHENTIFICATION ==================== -->
@@ -508,6 +576,6 @@
   <!-- Toast notifications -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="js/app.js?v=20261216u"></script>
+  <script type="module" src="js/app.js?v=20261216v"></script>
 </body>
 </html>

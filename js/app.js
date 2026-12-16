@@ -681,15 +681,19 @@ function renderRoleUI() {
 function renderCountdown() {
   const days = getDaysUntil(state.settings.competitionDate);
   const el = $('#countdown-text');
+  const mobileEl = $('#mobile-countdown-text');
+  let text = '';
   if (days === null) {
-    el.textContent = 'Date CDFR non définie';
+    text = 'Date CDFR non définie';
   } else if (days > 0) {
-    el.textContent = `CDFR dans J-${days} (${formatDateFr(state.settings.competitionDate)})`;
+    text = `CDFR dans J-${days} (${formatDateFr(state.settings.competitionDate)})`;
   } else if (days === 0) {
-    el.textContent = "C'est le jour J de la CDFR !";
+    text = "C'est le jour J de la CDFR !";
   } else {
-    el.textContent = `CDFR passée (${formatDateFr(state.settings.competitionDate)})`;
+    text = `CDFR passée (${formatDateFr(state.settings.competitionDate)})`;
   }
+  el.textContent = text;
+  if (mobileEl) mobileEl.textContent = `🏆 ${text}`;
 }
 
 function renderKPIs(tasks) {
@@ -2104,7 +2108,17 @@ function renderAll() {
       !state.showDoneArchive && b.dataset.view === state.activeView
     );
   });
+  $$('[data-mobile-view]').forEach((b) => {
+    b.classList.toggle(
+      'active',
+      !state.showDoneArchive && b.dataset.mobileView === state.activeView
+    );
+  });
+  $$('[data-mobile-pole]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.mobilePole === state.activePole);
+  });
   $('#btn-toggle-done-view').classList.toggle('active', state.showDoneArchive);
+  $('#btn-mobile-done-view')?.classList.toggle('active', state.showDoneArchive);
 
   renderRoleUI();
   if (!state.role) return;
@@ -2118,6 +2132,8 @@ function renderAll() {
   const doneTasks = allMatching.filter((t) => t.status === 'Terminé');
 
   $('#done-archive-count').textContent = doneTasks.length;
+  const mobileDoneCount = $('#mobile-done-count');
+  if (mobileDoneCount) mobileDoneCount.textContent = doneTasks.length;
 
   renderPersonBanner(state.showDoneArchive ? doneTasks : activeTasks);
   renderKPIs(allMatching);
@@ -2575,6 +2591,65 @@ function bindEvents() {
   // Theme
   $('#btn-theme-toggle').addEventListener('click', toggleTheme);
   $('#btn-gate-theme').addEventListener('click', toggleTheme);
+
+  // Menu hamburger mobile + tiroir + barre de navigation basse
+  const mobileBackdrop = $('#mobile-drawer-backdrop');
+  const mobileMenuBtn = $('#btn-mobile-menu');
+  const openMobileMenu = () => {
+    mobileBackdrop.classList.remove('hidden');
+    mobileMenuBtn.setAttribute('aria-expanded', 'true');
+  };
+  const closeMobileMenu = () => {
+    mobileBackdrop.classList.add('hidden');
+    mobileMenuBtn.setAttribute('aria-expanded', 'false');
+  };
+
+  mobileMenuBtn.addEventListener('click', openMobileMenu);
+  $('#btn-close-mobile-menu').addEventListener('click', closeMobileMenu);
+  mobileBackdrop.addEventListener('click', (e) => {
+    if (e.target === mobileBackdrop) closeMobileMenu();
+  });
+
+  $$('[data-mobile-pole]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.activePole = btn.dataset.mobilePole;
+      $$('.pole-tab').forEach((t) => {
+        const isMatch = t.dataset.pole === state.activePole;
+        t.classList.toggle('active', isMatch);
+        t.setAttribute('aria-selected', isMatch ? 'true' : 'false');
+      });
+      closeMobileMenu();
+      renderAll();
+    });
+  });
+
+  $$('[data-mobile-view]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.showDoneArchive = false;
+      state.activeView = btn.dataset.mobileView;
+      closeMobileMenu();
+      renderAll();
+    });
+  });
+
+  $('#btn-mobile-done-view').addEventListener('click', () => {
+    state.showDoneArchive = true;
+    closeMobileMenu();
+    renderAll();
+  });
+
+  $('#btn-mobile-new-task').addEventListener('click', () => {
+    state.showDoneArchive = false;
+    state.activeView = 'add';
+    closeMobileMenu();
+    renderAll();
+    setTimeout(() => $('#qa-title')?.focus(), 30);
+  });
+
+  $('#btn-mobile-theme').addEventListener('click', () => {
+    toggleTheme();
+    closeMobileMenu();
+  });
 
   // Écran de connexion obligatoire (Auth Gate)
   $('#form-gate-auth').addEventListener('submit', async (e) => {
