@@ -1829,6 +1829,7 @@ function renderQuickAddView() {
           <h2>➕ Ajouter une tâche rapidement</h2>
           <p>Tapez les premières lettres d'un prénom pour l'ajouter en pastille — vous pouvez assigner plusieurs responsables et plusieurs référents 2A.</p>
         </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-qa-back">← Retour</button>
       </div>
 
       <form id="form-quick-add" class="quick-add-form">
@@ -1924,6 +1925,11 @@ function renderQuickAddView() {
     placeholder: 'Tapez un référent (ex: Val, Tug...) + Entrée',
     suggestions: refSuggestions,
     showQuickPicks: true,
+  });
+
+  $('#btn-qa-back').addEventListener('click', () => {
+    state.activeView = 'table';
+    renderAll();
   });
 
   $('#qa-pole').addEventListener('change', (e) => {
@@ -2681,8 +2687,13 @@ function bindEvents() {
     }
   });
 
-  // New task button (Bureau)
-  $('#btn-new-task').addEventListener('click', () => openTaskModal(null));
+  // New task button (Bureau) → ouvre la vue d'ajout rapide
+  $('#btn-new-task').addEventListener('click', () => {
+    state.showDoneArchive = false;
+    state.activeView = 'add';
+    renderAll();
+    setTimeout(() => $('#qa-title')?.focus(), 30);
+  });
 
   // Mettre à jour les thèmes quand on change de pôle dans la modale
   $('#task-pole').addEventListener('change', (e) => {
