@@ -23,6 +23,12 @@ async function getSupabase() {
   return supabaseClient;
 }
 
+function normalizeStatus(raw) {
+  if (!raw || raw === 'À faire') return 'À commencer';
+  if (raw === 'En attente') return 'En cours';
+  return raw;
+}
+
 function normalizeTaskFromDb(row) {
   return {
     id: row.id,
@@ -34,7 +40,7 @@ function normalizeTaskFromDb(row) {
     deliverable: row.deliverable || '',
     deadline: row.deadline || '',
     priority: row.priority || 'Moyenne',
-    status: row.status || 'À faire',
+    status: normalizeStatus(row.status),
     remarks: row.remarks || '',
   };
 }

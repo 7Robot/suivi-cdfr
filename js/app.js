@@ -670,8 +670,7 @@ function renderCountdown() {
 function renderKPIs(tasks) {
   const total = tasks.length;
   const inProgress = tasks.filter((t) => t.status === 'En cours').length;
-  const todo = tasks.filter((t) => t.status === 'À faire').length;
-  const waiting = tasks.filter((t) => t.status === 'En attente').length;
+  const todo = tasks.filter((t) => t.status === 'À commencer').length;
   const done = tasks.filter((t) => t.status === 'Terminé').length;
   const pct = total ? Math.round((done / total) * 100) : 0;
 
@@ -699,7 +698,7 @@ function renderKPIs(tasks) {
     $('#kpi-breakdown').textContent = `RP: ${rp} · PAMIs: ${pamis} · ZdC: ${zdc}`;
   }
   $('#kpi-in-progress').textContent = inProgress;
-  $('#kpi-todo-waiting').textContent = `${todo} à faire · ${waiting} en attente`;
+  $('#kpi-todo-waiting').textContent = `${todo} à commencer`;
   $('#kpi-completion').textContent = `${pct}%`;
   $('#kpi-progress-fill').style.width = `${pct}%`;
   $('#kpi-deadlines').textContent = overdue + soon;
@@ -1889,9 +1888,8 @@ function renderQuickAddView() {
           <div class="form-group">
             <label for="qa-status">Statut initial</label>
             <select id="qa-status">
-              <option value="À faire" selected>À faire</option>
+              <option value="À commencer" selected>À commencer</option>
               <option value="En cours">En cours</option>
-              <option value="En attente">En attente</option>
             </select>
           </div>
         </div>
@@ -2115,7 +2113,7 @@ function openTaskModal(taskId = null, prefillDeadline = '') {
         deliverable: '',
         deadline: prefillDeadline,
         priority: 'Moyenne',
-        status: 'À faire',
+        status: 'À commencer',
         remarks: '',
       }
     : state.tasks.find((t) => t.id === taskId);

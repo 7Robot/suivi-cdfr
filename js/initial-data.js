@@ -18,7 +18,7 @@ export const BUREAU_THEMES = [
 export const THEMES = [...TECH_THEMES, ...BUREAU_THEMES];
 
 export const PRIORITIES = ['Basse', 'Moyenne', 'Haute', 'Urgente'];
-export const STATUSES = ['À faire', 'En cours', 'En attente', 'Terminé'];
+export const STATUSES = ['À commencer', 'En cours', 'Terminé'];
 
 // Volontairement vide sur GitHub public : les tâches vivent dans Supabase (ou import JSON privé)
 export const INITIAL_TASKS = [];

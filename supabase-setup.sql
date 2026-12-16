@@ -20,7 +20,7 @@ create table if not exists public.cdfr_tasks (
   deliverable text not null default '',
   deadline date,
   priority text not null default 'Moyenne',
-  status text not null default 'À faire',
+  status text not null default 'À commencer',
   remarks text not null default '',
   created_at timestamptz not null default now()
 );

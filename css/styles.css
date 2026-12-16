@@ -1164,8 +1164,8 @@ html, body {
 /* ==================== KANBAN VIEW ==================== */
 .kanban-board {
   display: grid;
-  grid-template-columns: repeat(3, minmax(250px, 1fr));
-  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(280px, 1fr));
+  gap: 1.1rem;
   align-items: start;
   overflow-x: auto;
   padding-bottom: 0.5rem;
