@@ -1087,14 +1087,52 @@ html, body {
   cursor: pointer;
 }
 
-.inline-date-input {
+.inline-date-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.inline-date-display {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.25rem 0.55rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
   background: var(--bg-input);
   color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.22rem 0.4rem;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 0.78rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.inline-date-display.deadline-overdue {
+  background: var(--red-soft);
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 40%, transparent);
+}
+
+.inline-date-display.deadline-soon {
+  background: var(--amber-soft);
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 40%, transparent);
+}
+
+.inline-date-display.deadline-empty {
+  color: var(--text-soft);
+  font-weight: 500;
+}
+
+.inline-date-native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
 }
 
 .remarks-cell {

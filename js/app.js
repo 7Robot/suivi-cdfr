@@ -716,7 +716,14 @@ function renderKPIs(tasks) {
 // ==================== RENDERING: TABLE VIEW ====================
 function renderDeadlineCell(task) {
   if (isBureauView()) {
-    return `<input type="date" class="inline-date-input" data-inline-deadline="${task.id}" value="${escapeHtml(task.deadline || '')}" title="Modifier la deadline (Bureau)" />`;
+    const cls = getDeadlineClass(task);
+    const label = task.deadline ? formatDateFr(task.deadline) : 'Non définie';
+    return `
+      <span class="inline-date-wrap" title="Cliquer pour modifier la deadline (format JJ/MM/AAAA)">
+        <span class="inline-date-display ${cls}">${escapeHtml(label)} 📅</span>
+        <input type="date" class="inline-date-native" data-inline-deadline="${task.id}" value="${escapeHtml(task.deadline || '')}" aria-label="Modifier la deadline de ${escapeHtml(task.title)}" />
+      </span>
+    `;
   }
   if (!task.deadline) {
     return `<span class="deadline-empty" title="Seul le Bureau peut définir une deadline">🔒 Non définie</span>`;
@@ -2667,6 +2674,17 @@ function bindEvents() {
   });
 
   viewContainer.addEventListener('click', (e) => {
+    if (e.target.matches('[data-inline-deadline]')) {
+      e.stopPropagation();
+      if (typeof e.target.showPicker === 'function') {
+        try {
+          e.target.showPicker();
+        } catch {
+          // fallback navigateur
+        }
+      }
+      return;
+    }
     const calAddEventBtn = e.target.closest('[data-calendar-add-event]');
     if (calAddEventBtn) {
       e.stopPropagation();
