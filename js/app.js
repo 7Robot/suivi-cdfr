@@ -20,8 +20,10 @@ const state = {
   activeView: 'people', // 'people' par défaut pour Membre et Bureau
   showDoneArchive: false,
   recentlyAddedIds: [],
+  calendarMode: 'month', // 'month' | 'week'
   calendarYear: nowInit.getFullYear(),
   calendarMonth: nowInit.getMonth(), // 0..11
+  calendarWeekStart: '', // ISO du lundi courant (initialisé paresseusement)
   calendarShowEvents: true,
   calendarShowDeadlines: true,
   filters: {
@@ -1060,6 +1062,46 @@ function toIsoDate(year, month, day) {
   return `${year}-${m}-${d}`;
 }
 
+function parseIsoDate(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+function getMondayIso(dateOrIso = new Date()) {
+  const d =
+    typeof dateOrIso === 'string'
+      ? parseIsoDate(dateOrIso)
+      : new Date(
+          dateOrIso.getFullYear(),
+          dateOrIso.getMonth(),
+          dateOrIso.getDate()
+        );
+  const offset = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - offset);
+  return toIsoDate(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+function shiftIsoDate(iso, deltaDays) {
+  const d = parseIsoDate(iso);
+  d.setDate(d.getDate() + deltaDays);
+  return toIsoDate(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+function diffIsoDays(startIso, endIso) {
+  return Math.round(
+    (parseIsoDate(endIso) - parseIsoDate(startIso)) / (1000 * 60 * 60 * 24)
+  );
+}
+
+const SEASON_MONTHS = [
+  { label: 'Déc 26', year: 2026, month: 11 },
+  { label: 'Jan 27', year: 2027, month: 0 },
+  { label: 'Fév 27', year: 2027, month: 1 },
+  { label: 'Mar 27', year: 2027, month: 2 },
+  { label: 'Avr 27', year: 2027, month: 3 },
+  { label: 'Mai 27', year: 2027, month: 4 },
+];
+
 function formatEventDateRange(ev) {
   if (!ev.endDate || ev.endDate === ev.startDate) {
     return formatDateFr(ev.startDate);
@@ -1069,22 +1111,24 @@ function formatEventDateRange(ev) {
 
 function renderCalendarView(tasks) {
   const container = $('#view-container');
+  const today = new Date();
+  const todayIso = toIsoDate(
+    today.getFullYear(),
+    today.getMonth(),
+    today.getDate()
+  );
+  if (!state.calendarWeekStart) {
+    state.calendarWeekStart = getMondayIso(today);
+  }
+
   const year = state.calendarYear;
   const month = state.calendarMonth;
-
-  const firstOfMonth = new Date(year, month, 1);
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  // Lundi = 0 ... Dimanche = 6
-  const startOffset = (firstOfMonth.getDay() + 6) % 7;
-  const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
-
-  const today = new Date();
-  const todayIso = toIsoDate(today.getFullYear(), today.getMonth(), today.getDate());
   const cdfrIso = state.settings.competitionDate || '';
+  const canDrag = isBureauView();
 
-  // Filtrer les événements visibles (si onglet Bureau, montrer surtout les événements Bureau + compétitions, sinon tout ce qui est autorisé)
+  // Filtrer les événements visibles
   const visibleEvents = state.events.filter((ev) => {
-    if (!isBureauView() && (ev.bureauOnly || ev.category === 'bureau')) {
+    if (!canDrag && (ev.bureauOnly || ev.category === 'bureau')) {
       return false;
     }
     if (state.activePole === 'bureau') {
@@ -1104,18 +1148,19 @@ function renderCalendarView(tasks) {
       <div class="upcoming-events-head">
         <h3>🗓️ Prochains grands événements</h3>
         ${
-          isBureauView()
+          canDrag
             ? `<button type="button" class="btn btn-primary btn-sm" id="btn-new-event">+ Nouvel événement</button>`
             : ''
         }
       </div>
       ${
         upcoming.length === 0
-          ? `<div style="font-size:0.82rem;color:var(--text-muted);">Aucun événement programmé pour le moment.${isBureauView() ? ' Cliquez sur <strong>+ Nouvel événement</strong> pour ajouter la Coupe de France, la Coupe Junior, vos réunions…' : ''}</div>`
+          ? `<div style="font-size:0.82rem;color:var(--text-muted);">Aucun événement programmé pour le moment.${canDrag ? ' Cliquez sur <strong>+ Nouvel événement</strong> pour ajouter la Coupe de France, la Coupe Junior, vos réunions…' : ''}</div>`
           : `<div class="upcoming-events-list">
               ${upcoming
                 .map((ev) => {
-                  const cat = EVENT_CATEGORIES[ev.category] || EVENT_CATEGORIES.club;
+                  const cat =
+                    EVENT_CATEGORIES[ev.category] || EVENT_CATEGORIES.club;
                   return `
                     <button type="button" class="upcoming-event-card" data-open-event="${ev.id}">
                       <span class="upcoming-event-date">${cat.icon} ${formatEventDateRange(ev)}</span>
@@ -1142,70 +1187,181 @@ function renderCalendarView(tasks) {
     tasksByDate.get(t.deadline).push(t);
   });
 
-  const monthLabel = firstOfMonth.toLocaleDateString('fr-FR', {
-    month: 'long',
-    year: 'numeric',
-  });
-
   const weekdays = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
-  let cellsHtml = '';
+  const monthPillsHtml = `
+    <div class="calendar-month-pills" role="navigation" aria-label="Accès rapide aux mois de la saison">
+      ${SEASON_MONTHS.map(
+        (m) => `
+        <button type="button" class="calendar-month-pill ${year === m.year && month === m.month ? 'active' : ''}" data-cal-jump-year="${m.year}" data-cal-jump-month="${m.month}">
+          ${m.label}
+        </button>`
+      ).join('')}
+    </div>
+  `;
 
-  for (let i = 0; i < totalCells; i++) {
-    const cellDate = new Date(year, month, 1 - startOffset + i);
-    const cy = cellDate.getFullYear();
-    const cm = cellDate.getMonth();
-    const cd = cellDate.getDate();
-    const iso = toIsoDate(cy, cm, cd);
+  let headerTitle = '';
+  let calendarBodyHtml = '';
 
-    const isOther = cm !== month;
-    const isToday = iso === todayIso;
-    const dayTasks = state.calendarShowDeadlines ? tasksByDate.get(iso) || [] : [];
-    const dayEvents = state.calendarShowEvents
-      ? visibleEvents.filter((ev) => {
-          const end = ev.endDate || ev.startDate;
-          return iso >= ev.startDate && iso <= end;
-        })
-      : [];
+  if (state.calendarMode === 'week') {
+    const weekStart = state.calendarWeekStart;
+    const weekEnd = shiftIsoDate(weekStart, 6);
+    headerTitle = `Semaine du ${formatDateFr(weekStart)} au ${formatDateFr(weekEnd)}`;
 
-    const itemsHtml = [];
+    let colsHtml = '';
+    for (let i = 0; i < 7; i++) {
+      const iso = shiftIsoDate(weekStart, i);
+      const dObj = parseIsoDate(iso);
+      const isToday = iso === todayIso;
+      const dayLabel = dObj.toLocaleDateString('fr-FR', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+      });
 
-    // 1. Événements du club (bandeaux pleins)
-    dayEvents.forEach((ev) => {
-      const cat = EVENT_CATEGORIES[ev.category] || EVENT_CATEGORIES.club;
-      const catClass = ev.bureauOnly ? 'bureau' : ev.category;
-      itemsHtml.push(
-        `<button type="button" class="calendar-event calendar-event-club-${catClass}" data-open-event="${ev.id}" title="${escapeHtml(ev.title)} (${formatEventDateRange(ev)}${ev.location ? ' — ' + escapeHtml(ev.location) : ''})">${cat.icon} ${escapeHtml(ev.title)}</button>`
-      );
-    });
+      const dayTasks = state.calendarShowDeadlines
+        ? tasksByDate.get(iso) || []
+        : [];
+      const dayEvents = state.calendarShowEvents
+        ? visibleEvents.filter((ev) => {
+            const end = ev.endDate || ev.startDate;
+            return iso >= ev.startDate && iso <= end;
+          })
+        : [];
 
-    // 2. Deadlines des tâches
-    dayTasks.forEach((t) => {
-      const pole = getPoleInfo(t.pole);
-      let cls = 'calendar-event-ok';
-      if (t.status === 'Terminé') cls = 'calendar-event-done';
-      else {
+      const items = [];
+      dayEvents.forEach((ev) => {
+        const cat = EVENT_CATEGORIES[ev.category] || EVENT_CATEGORIES.club;
+        const catClass = ev.bureauOnly ? 'bureau' : ev.category;
+        items.push(`
+          <button type="button" class="calendar-event calendar-event-club-${catClass}" style="white-space:normal;padding:0.4rem 0.5rem;" data-open-event="${ev.id}" data-drag-event="${ev.id}" draggable="${canDrag}" title="${escapeHtml(ev.title)}${canDrag ? ' · Glisser vers un autre jour pour décaler' : ''}">
+            ${cat.icon} ${escapeHtml(ev.title)}
+          </button>
+        `);
+      });
+
+      dayTasks.forEach((t) => {
+        const pole = getPoleInfo(t.pole);
         const dlCls = getDeadlineClass(t);
-        if (dlCls === 'deadline-overdue') cls = 'calendar-event-overdue';
-        else if (dlCls === 'deadline-soon') cls = 'calendar-event-soon';
-      }
-      itemsHtml.push(
-        `<button type="button" class="calendar-event ${cls}" data-open-task="${t.id}" data-drag-task="${t.id}" draggable="${isBureauView()}" title="Deadline : ${escapeHtml(t.title)} (${escapeHtml(t.status)}${t.responsibles ? ' — ' + escapeHtml(t.responsibles) : ''})${isBureauView() ? ' · Glisser vers un autre jour pour déplacer' : ''}">📌 ${pole.icon} ${escapeHtml(t.title)}</button>`
-      );
-    });
+        items.push(`
+          <button type="button" class="calendar-week-card" data-open-task="${t.id}" data-drag-task="${t.id}" draggable="${canDrag}" title="${escapeHtml(t.title)}${canDrag ? ' · Glisser vers un autre jour pour déplacer' : ''}">
+            <div class="calendar-week-card-meta">
+              <span class="badge ${getThemeClass(t.theme)}">${escapeHtml(t.theme)}</span>
+              <span class="badge ${getStatusClass(t.status)}">${escapeHtml(t.status)}</span>
+            </div>
+            <div>${escapeHtml(t.title)}</div>
+            <div class="calendar-week-card-meta">
+              <span>👤 ${escapeHtml(t.responsibles || 'Non assigné')}</span>
+              <span class="${dlCls}">${pole.icon}</span>
+            </div>
+          </button>
+        `);
+      });
 
-    const addBtn =
-      isBureauView()
+      const addBtn = canDrag
         ? `<button type="button" class="calendar-add-btn" data-calendar-add-event="${iso}" title="Ajouter un événement le ${formatDateFr(iso)}">+</button>`
         : '';
 
-    cellsHtml += `
-      <div class="calendar-cell ${isOther ? 'is-other-month' : ''} ${isToday ? 'is-today' : ''}" data-calendar-date="${iso}">
-        <div class="calendar-cell-head">
-          <span class="calendar-day-num">${cd}</span>
-          ${addBtn}
+      colsHtml += `
+        <div class="calendar-week-col ${isToday ? 'is-today' : ''}" data-calendar-date="${iso}">
+          <div class="calendar-week-col-head">
+            <span style="text-transform:capitalize;">${escapeHtml(dayLabel)}</span>
+            ${addBtn}
+          </div>
+          <div class="calendar-week-items">
+            ${items.join('') || '<div style="font-size:0.74rem;color:var(--text-soft);text-align:center;padding:0.75rem 0;">—</div>'}
+          </div>
         </div>
-        <div class="calendar-events">${itemsHtml.join('')}</div>
+      `;
+    }
+
+    calendarBodyHtml = `<div class="calendar-week-grid">${colsHtml}</div>`;
+  } else {
+    const firstOfMonth = new Date(year, month, 1);
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const startOffset = (firstOfMonth.getDay() + 6) % 7;
+    const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
+
+    headerTitle = firstOfMonth.toLocaleDateString('fr-FR', {
+      month: 'long',
+      year: 'numeric',
+    });
+
+    const MAX_MONTH_PILLS = 3;
+    let cellsHtml = '';
+
+    for (let i = 0; i < totalCells; i++) {
+      const cellDate = new Date(year, month, 1 - startOffset + i);
+      const cy = cellDate.getFullYear();
+      const cm = cellDate.getMonth();
+      const cd = cellDate.getDate();
+      const iso = toIsoDate(cy, cm, cd);
+
+      const isOther = cm !== month;
+      const isToday = iso === todayIso;
+      const dayTasks = state.calendarShowDeadlines
+        ? tasksByDate.get(iso) || []
+        : [];
+      const dayEvents = state.calendarShowEvents
+        ? visibleEvents.filter((ev) => {
+            const end = ev.endDate || ev.startDate;
+            return iso >= ev.startDate && iso <= end;
+          })
+        : [];
+
+      const itemsHtml = [];
+
+      dayEvents.forEach((ev) => {
+        const cat = EVENT_CATEGORIES[ev.category] || EVENT_CATEGORIES.club;
+        const catClass = ev.bureauOnly ? 'bureau' : ev.category;
+        itemsHtml.push(
+          `<button type="button" class="calendar-event calendar-event-club-${catClass}" data-open-event="${ev.id}" data-drag-event="${ev.id}" draggable="${canDrag}" title="${escapeHtml(ev.title)} (${formatEventDateRange(ev)}${ev.location ? ' — ' + escapeHtml(ev.location) : ''})${canDrag ? ' · Glisser vers un autre jour pour décaler' : ''}">${cat.icon} ${escapeHtml(ev.title)}</button>`
+        );
+      });
+
+      dayTasks.forEach((t) => {
+        const pole = getPoleInfo(t.pole);
+        let cls = 'calendar-event-ok';
+        if (t.status === 'Terminé') cls = 'calendar-event-done';
+        else {
+          const dlCls = getDeadlineClass(t);
+          if (dlCls === 'deadline-overdue') cls = 'calendar-event-overdue';
+          else if (dlCls === 'deadline-soon') cls = 'calendar-event-soon';
+        }
+        itemsHtml.push(
+          `<button type="button" class="calendar-event ${cls}" data-open-task="${t.id}" data-drag-task="${t.id}" draggable="${canDrag}" title="Deadline : ${escapeHtml(t.title)} (${escapeHtml(t.status)}${t.responsibles ? ' — ' + escapeHtml(t.responsibles) : ''})${canDrag ? ' · Glisser vers un autre jour pour déplacer' : ''}">📌 ${pole.icon} ${escapeHtml(t.title)}</button>`
+        );
+      });
+
+      const visiblePills = itemsHtml.slice(0, MAX_MONTH_PILLS);
+      const hiddenCount = Math.max(0, itemsHtml.length - MAX_MONTH_PILLS);
+      const moreBtn =
+        hiddenCount > 0
+          ? `<button type="button" class="calendar-more-btn" data-calendar-more="${iso}">+${hiddenCount} autre${hiddenCount > 1 ? 's' : ''}</button>`
+          : '';
+
+      const addBtn = canDrag
+        ? `<button type="button" class="calendar-add-btn" data-calendar-add-event="${iso}" title="Ajouter un événement le ${formatDateFr(iso)}">+</button>`
+        : '';
+
+      cellsHtml += `
+        <div class="calendar-cell ${isOther ? 'is-other-month' : ''} ${isToday ? 'is-today' : ''}" data-calendar-date="${iso}">
+          <div class="calendar-cell-head">
+            <span class="calendar-day-num">${cd}</span>
+            ${addBtn}
+          </div>
+          <div class="calendar-events">
+            ${visiblePills.join('')}
+            ${moreBtn}
+          </div>
+        </div>
+      `;
+    }
+
+    calendarBodyHtml = `
+      <div class="calendar-weekdays">
+        ${weekdays.map((d) => `<div class="calendar-weekday">${d}</div>`).join('')}
       </div>
+      <div class="calendar-grid">${cellsHtml}</div>
     `;
   }
 
@@ -1213,18 +1369,23 @@ function renderCalendarView(tasks) {
     ${upcomingHtml}
     <div class="calendar-shell">
       <div class="calendar-header">
-        <h2 class="calendar-title">📆 ${escapeHtml(monthLabel)}</h2>
+        <h2 class="calendar-title">📆 ${escapeHtml(headerTitle)}</h2>
         <div class="calendar-nav">
-          <button type="button" class="btn btn-ghost btn-sm" id="btn-cal-prev">◀ Précédent</button>
+          <div class="calendar-mode-switch" role="group" aria-label="Mode du calendrier">
+            <button type="button" class="calendar-mode-btn ${state.calendarMode === 'month' ? 'active' : ''}" data-cal-mode="month">Mois</button>
+            <button type="button" class="calendar-mode-btn ${state.calendarMode === 'week' ? 'active' : ''}" data-cal-mode="week">Semaine</button>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-cal-prev">◀</button>
           <button type="button" class="btn btn-ghost btn-sm" id="btn-cal-today">Aujourd'hui</button>
           ${
             cdfrIso
-              ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-cal-cdfr" title="Aller au mois de la CDFR">🏆 Mois CDFR</button>`
+              ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-cal-cdfr" title="Aller à la CDFR">🏆 CDFR</button>`
               : ''
           }
-          <button type="button" class="btn btn-ghost btn-sm" id="btn-cal-next">Suivant ▶</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-cal-next">▶</button>
         </div>
       </div>
+      ${monthPillsHtml}
       <div class="calendar-controls-bar">
         <div class="calendar-toggles">
           <label class="checkbox-inline">
@@ -1244,45 +1405,88 @@ function renderCalendarView(tasks) {
           }
         </div>
       </div>
-      <div class="calendar-weekdays">
-        ${weekdays.map((d) => `<div class="calendar-weekday">${d}</div>`).join('')}
-      </div>
-      <div class="calendar-grid">${cellsHtml}</div>
+      ${calendarBodyHtml}
       <div class="calendar-legend">
         <div class="calendar-legend-items">
           <span>🏆 Compétition</span>
           <span>🗓️ Réunion</span>
           <span>🧪 Tests</span>
           <span>🎪 Démo/Club</span>
-          ${isBureauView() ? '<span>🔑 Bureau privé</span>' : ''}
+          ${canDrag ? '<span>🔑 Bureau privé</span>' : ''}
           <span>📌 Deadline tâche</span>
         </div>
       </div>
     </div>
   `;
 
+  // Switch Mois / Semaine
+  container.querySelectorAll('[data-cal-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.calendarMode = btn.dataset.calMode;
+      if (state.calendarMode === 'week') {
+        // S'aligner sur la semaine du mois actuellement affiché (ou aujourd'hui si c'est le mois courant)
+        if (year === today.getFullYear() && month === today.getMonth()) {
+          state.calendarWeekStart = getMondayIso(today);
+        } else {
+          state.calendarWeekStart = getMondayIso(toIsoDate(year, month, 1));
+        }
+      }
+      renderAll();
+    });
+  });
+
+  // Raccourcis directs des mois de la saison
+  container.querySelectorAll('[data-cal-jump-year]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.calendarYear = Number(btn.dataset.calJumpYear);
+      state.calendarMonth = Number(btn.dataset.calJumpMonth);
+      state.calendarWeekStart = getMondayIso(
+        toIsoDate(state.calendarYear, state.calendarMonth, 1)
+      );
+      renderAll();
+    });
+  });
+
   $('#btn-cal-prev').addEventListener('click', () => {
-    state.calendarMonth--;
-    if (state.calendarMonth < 0) {
-      state.calendarMonth = 11;
-      state.calendarYear--;
+    if (state.calendarMode === 'week') {
+      state.calendarWeekStart = shiftIsoDate(state.calendarWeekStart, -7);
+      const d = parseIsoDate(state.calendarWeekStart);
+      state.calendarYear = d.getFullYear();
+      state.calendarMonth = d.getMonth();
+    } else {
+      state.calendarMonth--;
+      if (state.calendarMonth < 0) {
+        state.calendarMonth = 11;
+        state.calendarYear--;
+      }
     }
     renderAll();
   });
+
   $('#btn-cal-next').addEventListener('click', () => {
-    state.calendarMonth++;
-    if (state.calendarMonth > 11) {
-      state.calendarMonth = 0;
-      state.calendarYear++;
+    if (state.calendarMode === 'week') {
+      state.calendarWeekStart = shiftIsoDate(state.calendarWeekStart, 7);
+      const d = parseIsoDate(state.calendarWeekStart);
+      state.calendarYear = d.getFullYear();
+      state.calendarMonth = d.getMonth();
+    } else {
+      state.calendarMonth++;
+      if (state.calendarMonth > 11) {
+        state.calendarMonth = 0;
+        state.calendarYear++;
+      }
     }
     renderAll();
   });
+
   $('#btn-cal-today').addEventListener('click', () => {
     const n = new Date();
     state.calendarYear = n.getFullYear();
     state.calendarMonth = n.getMonth();
+    state.calendarWeekStart = getMondayIso(n);
     renderAll();
   });
+
   const btnCdfr = $('#btn-cal-cdfr');
   if (btnCdfr && cdfrIso) {
     btnCdfr.addEventListener('click', () => {
@@ -1290,14 +1494,17 @@ function renderCalendarView(tasks) {
       if (y && m) {
         state.calendarYear = y;
         state.calendarMonth = m - 1;
+        state.calendarWeekStart = getMondayIso(cdfrIso);
         renderAll();
       }
     });
   }
+
   const btnNewEvent = $('#btn-new-event');
   if (btnNewEvent) {
     btnNewEvent.addEventListener('click', () => openEventModal(null));
   }
+
   $('#toggle-cal-events').addEventListener('change', (e) => {
     state.calendarShowEvents = e.target.checked;
     renderAll();
@@ -1307,29 +1514,53 @@ function renderCalendarView(tasks) {
     renderAll();
   });
 
-  if (isBureauView()) {
+  if (canDrag) {
     setupCalendarDragAndDrop();
   }
 }
 
 function setupCalendarDragAndDrop() {
-  let draggedCalTaskId = null;
+  let draggedType = null; // 'task' | 'event'
+  let draggedId = null;
 
-  $$('.calendar-event[data-drag-task]').forEach((el) => {
+  $$('[data-drag-task]').forEach((el) => {
+    if (!el.closest('.calendar-shell')) return;
     el.addEventListener('dragstart', (e) => {
-      draggedCalTaskId = el.dataset.dragTask;
+      draggedType = 'task';
+      draggedId = el.dataset.dragTask;
       el.classList.add('dragging');
-      e.dataTransfer.setData('text/plain', draggedCalTaskId);
+      e.dataTransfer.setData('text/plain', `task:${draggedId}`);
       e.dataTransfer.effectAllowed = 'move';
     });
     el.addEventListener('dragend', () => {
-      draggedCalTaskId = null;
+      draggedType = null;
+      draggedId = null;
       el.classList.remove('dragging');
-      $$('.calendar-cell').forEach((c) => c.classList.remove('is-drag-over'));
+      $$('[data-calendar-date]').forEach((c) =>
+        c.classList.remove('is-drag-over')
+      );
     });
   });
 
-  $$('.calendar-cell[data-calendar-date]').forEach((cell) => {
+  $$('[data-drag-event]').forEach((el) => {
+    el.addEventListener('dragstart', (e) => {
+      draggedType = 'event';
+      draggedId = el.dataset.dragEvent;
+      el.classList.add('dragging');
+      e.dataTransfer.setData('text/plain', `event:${draggedId}`);
+      e.dataTransfer.effectAllowed = 'move';
+    });
+    el.addEventListener('dragend', () => {
+      draggedType = null;
+      draggedId = null;
+      el.classList.remove('dragging');
+      $$('[data-calendar-date]').forEach((c) =>
+        c.classList.remove('is-drag-over')
+      );
+    });
+  });
+
+  $$('[data-calendar-date]').forEach((cell) => {
     cell.addEventListener('dragover', (e) => {
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
@@ -1343,16 +1574,58 @@ function setupCalendarDragAndDrop() {
     cell.addEventListener('drop', async (e) => {
       e.preventDefault();
       cell.classList.remove('is-drag-over');
-      const taskId =
-        draggedCalTaskId || e.dataTransfer.getData('text/plain');
       const newDate = cell.dataset.calendarDate;
-      if (!taskId || !newDate) return;
+      if (!newDate) return;
 
-      const task = state.tasks.find((t) => t.id === taskId);
+      let type = draggedType;
+      let id = draggedId;
+      if (!id) {
+        const raw = e.dataTransfer.getData('text/plain') || '';
+        if (raw.startsWith('event:')) {
+          type = 'event';
+          id = raw.slice(6);
+        } else if (raw.startsWith('task:')) {
+          type = 'task';
+          id = raw.slice(5);
+        } else {
+          type = 'task';
+          id = raw;
+        }
+      }
+      if (!id) return;
+
+      if (type === 'event') {
+        const ev = state.events.find((x) => x.id === id);
+        if (!ev || ev.startDate === newDate) return;
+        const durationDays = ev.endDate
+          ? Math.max(0, diffIsoDays(ev.startDate, ev.endDate))
+          : 0;
+        const updated = {
+          ...ev,
+          startDate: newDate,
+          endDate: shiftIsoDate(newDate, durationDays),
+        };
+        try {
+          await Storage.updateEvent(ev.id, updated, state.role);
+          const idx = state.events.findIndex((x) => x.id === ev.id);
+          if (idx !== -1) state.events[idx] = updated;
+          renderAll();
+          showToast(
+            `Événement « ${ev.title} » déplacé au ${formatEventDateRange(updated)}`,
+            'success'
+          );
+        } catch (err) {
+          showToast(err.message, 'error');
+          renderAll();
+        }
+        return;
+      }
+
+      const task = state.tasks.find((t) => t.id === id);
       if (!task || task.deadline === newDate) return;
 
       try {
-        await Storage.updateTask(taskId, { deadline: newDate }, state.role);
+        await Storage.updateTask(id, { deadline: newDate }, state.role);
         task.deadline = newDate;
         renderAll();
         showToast(
@@ -3009,6 +3282,12 @@ function bindEvents() {
       openTaskModal(trigger.dataset.openTask);
       return;
     }
+    const moreBtn = e.target.closest('[data-calendar-more]');
+    if (moreBtn) {
+      e.stopPropagation();
+      openDayModal(moreBtn.dataset.calendarMore);
+      return;
+    }
     const dayCell = e.target.closest('.calendar-cell[data-calendar-date]');
     if (dayCell) {
       openDayModal(dayCell.dataset.calendarDate);
@@ -3050,8 +3329,13 @@ function bindEvents() {
     e.preventDefault();
     trashZone.classList.remove('is-dragging-active', 'is-drag-over');
     if (!isBureauView()) return;
-    const taskId =
-      draggedTaskForTrash || e.dataTransfer.getData('text/plain');
+    const rawTrashId =
+      draggedTaskForTrash || e.dataTransfer.getData('text/plain') || '';
+    const taskId = rawTrashId.startsWith('task:')
+      ? rawTrashId.slice(5)
+      : rawTrashId.startsWith('event:')
+        ? ''
+        : rawTrashId;
     draggedTaskForTrash = null;
     if (!taskId) return;
 
