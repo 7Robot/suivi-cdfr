@@ -1107,6 +1107,13 @@ function renderAll() {
     });
   }
 
+  if (state.role === 'membre' && state.activeView === 'table') {
+    state.activeView = 'kanban';
+  }
+  $$('.view-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.view === state.activeView);
+  });
+
   renderRoleUI();
   if (!state.role) return;
 
