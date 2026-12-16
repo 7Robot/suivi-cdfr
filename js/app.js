@@ -2197,6 +2197,137 @@ function openTaskModal(taskId = null, prefillDeadline = '') {
   openModal('modal-task');
 }
 
+function openDayModal(isoDate) {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dateObj = new Date(y, m - 1, d);
+  const fullLabel = dateObj.toLocaleDateString('fr-FR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  const titleCap = fullLabel.charAt(0).toUpperCase() + fullLabel.slice(1);
+  $('#modal-day-title').textContent = `📆 ${titleCap}`;
+
+  // Récupérer les événements et tâches filtrées de ce jour
+  const dayEvents = state.events.filter((ev) => {
+    if (!isBureauView() && (ev.bureauOnly || ev.category === 'bureau')) {
+      return false;
+    }
+    if (state.activePole === 'bureau' && !ev.bureauOnly && ev.category !== 'bureau') {
+      return false;
+    }
+    const end = ev.endDate || ev.startDate;
+    return isoDate >= ev.startDate && isoDate <= end;
+  });
+
+  const dayTasks = getFilteredTasks(false).filter((t) => t.deadline === isoDate);
+
+  let html = '';
+
+  if (dayEvents.length > 0) {
+    html += `
+      <div class="day-modal-section">
+        <h3 class="day-modal-section-title">🏆 Événements (${dayEvents.length})</h3>
+        <div class="day-modal-list">
+          ${dayEvents
+            .map((ev) => {
+              const cat = EVENT_CATEGORIES[ev.category] || EVENT_CATEGORIES.club;
+              return `
+                <button type="button" class="day-modal-item" data-day-open-event="${ev.id}">
+                  <div class="day-modal-item-head">
+                    <span class="day-modal-item-title">${cat.icon} ${escapeHtml(ev.title)}</span>
+                    <span class="badge prio-moyenne">${escapeHtml(cat.label)}</span>
+                  </div>
+                  <div class="day-modal-item-meta">
+                    <span>📅 ${formatEventDateRange(ev)}${ev.location ? ` · 📍 ${escapeHtml(ev.location)}` : ''}</span>
+                  </div>
+                  ${ev.description ? `<div class="kanban-card-remark" style="margin-top:0.2rem;">${escapeHtml(ev.description)}</div>` : ''}
+                </button>
+              `;
+            })
+            .join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  html += `
+    <div class="day-modal-section">
+      <h3 class="day-modal-section-title">📌 Tâches à échéance ce jour (${dayTasks.length})</h3>
+      ${
+        dayTasks.length === 0
+          ? `<div style="font-size:0.84rem;color:var(--text-muted);padding:0.4rem 0;">Aucune tâche prévue pour ce jour.</div>`
+          : `<div class="day-modal-list">
+              ${dayTasks
+                .map((t) => {
+                  const pole = getPoleInfo(t.pole);
+                  return `
+                    <button type="button" class="day-modal-item" data-day-open-task="${t.id}">
+                      <div class="day-modal-item-head">
+                        <span class="badge ${getThemeClass(t.theme)}">${escapeHtml(t.theme)}</span>
+                        <span class="badge ${getStatusClass(t.status)}">${escapeHtml(t.status)}</span>
+                      </div>
+                      <div class="day-modal-item-title">${escapeHtml(t.title)}</div>
+                      <div class="day-modal-item-meta">
+                        <span class="kanban-card-person">👤 ${escapeHtml(t.responsibles || 'Non assigné')}</span>
+                        <span>${pole.icon} ${escapeHtml(pole.shortLabel)} · <span class="badge ${getPriorityClass(t.priority)}">${escapeHtml(t.priority)}</span></span>
+                      </div>
+                      ${t.remarks ? `<div class="kanban-card-remark" style="margin-top:0.2rem;">💬 ${escapeHtml(t.remarks)}</div>` : ''}
+                    </button>
+                  `;
+                })
+                .join('')}
+            </div>`
+      }
+    </div>
+  `;
+
+  if (isBureauView()) {
+    html += `
+      <div class="modal-footer modal-footer-between" style="border-top:1px solid var(--border-subtle);padding-top:0.85rem;">
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-day-add-event">+ Événement ce jour</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-day-add-task">+ Tâche ce jour</button>
+      </div>
+    `;
+  }
+
+  const body = $('#modal-day-body');
+  body.innerHTML = html;
+
+  body.querySelectorAll('[data-day-open-task]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      closeModal('modal-day');
+      openTaskModal(btn.dataset.dayOpenTask);
+    });
+  });
+
+  body.querySelectorAll('[data-day-open-event]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      closeModal('modal-day');
+      openEventModal(btn.dataset.dayOpenEvent);
+    });
+  });
+
+  const addEvBtn = $('#btn-day-add-event');
+  if (addEvBtn) {
+    addEvBtn.addEventListener('click', () => {
+      closeModal('modal-day');
+      openEventModal(null, isoDate);
+    });
+  }
+
+  const addTaskBtn = $('#btn-day-add-task');
+  if (addTaskBtn) {
+    addTaskBtn.addEventListener('click', () => {
+      closeModal('modal-day');
+      openTaskModal(null, isoDate);
+    });
+  }
+
+  openModal('modal-day');
+}
+
 function openEventModal(eventId = null, prefillDate = '') {
   const isNew = !eventId;
   const isBureau = isBureauView();
@@ -2628,6 +2759,11 @@ function bindEvents() {
     const trigger = e.target.closest('[data-open-task]');
     if (trigger) {
       openTaskModal(trigger.dataset.openTask);
+      return;
+    }
+    const dayCell = e.target.closest('.calendar-cell[data-calendar-date]');
+    if (dayCell) {
+      openDayModal(dayCell.dataset.calendarDate);
     }
   });
 

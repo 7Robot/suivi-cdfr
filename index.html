@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=20261216l" />
+  <link rel="stylesheet" href="css/styles.css?v=20261216m" />
 </head>
 <body>
   <!-- ==================== ÉCRAN DE CONNEXION OBLIGATOIRE ==================== -->
@@ -498,6 +498,17 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: DÉTAIL D'UN JOUR DU CALENDRIER ==================== -->
+  <div class="modal-backdrop hidden" id="modal-day" role="dialog" aria-modal="true" aria-labelledby="modal-day-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="modal-day-title">📆 Détail du jour</h2>
+        <button class="icon-btn" data-close-modal="modal-day" aria-label="Fermer">✕</button>
+      </div>
+      <div class="modal-body" id="modal-day-body"></div>
+    </div>
+  </div>
+
   <!-- Corbeille flottante drag & drop (Bureau uniquement) -->
   <div id="trash-dropzone" class="trash-dropzone bureau-only hidden" aria-label="Zone de suppression par glisser-déposer" title="Glissez une tâche ici pour la supprimer">
     <span class="trash-icon">🗑️</span>
@@ -507,6 +518,6 @@
   <!-- Toast notifications -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="js/app.js?v=20261216l"></script>
+  <script type="module" src="js/app.js?v=20261216m"></script>
 </body>
 </html>
