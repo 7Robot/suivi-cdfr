@@ -53,9 +53,9 @@ function daysUntilParis(dateStr: string | null | undefined): number | null {
 
 function formatRemaining(days: number | null): string {
   if (days === null) return '';
-  if (days < 0) return `&#9888;&#65039; ${Math.abs(days)}j de retard`;
-  if (days === 0) return "&#128293; Aujourd'hui";
-  if (days === 1) return '&#9203; Demain (J-1)';
+  if (days < 0) return `EN RETARD (${Math.abs(days)}j)`;
+  if (days === 0) return "Aujourd'hui";
+  if (days === 1) return 'Demain (J-1)';
   return `J-${days}`;
 }
 
@@ -113,12 +113,12 @@ function buildRecapEmailHtml(member: any, tasks: any[]): { subject: string; html
             ${escapeHtml(t.title)}
           </div>
           <div style="font-size:15px;font-weight:700;color:${accent};">
-            &#128197; Deadline : ${formatDateFr(t.deadline)}${rem ? ` — ${rem}` : ''}
+            Deadline : ${formatDateFr(t.deadline)}${rem ? ` — ${rem}` : ''}
           </div>
           <div style="font-size:13px;color:#475569;margin-top:6px;">
             Statut : <strong>${escapeHtml(t.status)}</strong>${t.referent_2a ? ` · Référent 2A : ${escapeHtml(t.referent_2a)}` : ''}
           </div>
-          ${t.remarks ? `<div style="font-size:13px;color:#64748b;font-style:italic;margin-top:6px;">&#128172; ${escapeHtml(t.remarks)}</div>` : ''}
+          ${t.remarks ? `<div style="font-size:13px;color:#64748b;font-style:italic;margin-top:6px;">Remarque : ${escapeHtml(t.remarks)}</div>` : ''}
         </div>
       `;
     })
@@ -158,13 +158,13 @@ function buildRecapEmailHtml(member: any, tasks: any[]): { subject: string; html
 
   const html = `
     <div style="font-family:Arial,sans-serif;max-width:620px;margin:0 auto;color:#0f172a;padding:12px;">
-      <h2 style="color:#2563eb;margin:0 0 8px 0;">&#129302; 7robot — Tes tâches CDFR</h2>
+      <h2 style="color:#2563eb;margin:0 0 8px 0;">7robot — Tes tâches CDFR</h2>
       <p style="margin:0 0 18px 0;color:#334155;">
         Salut <strong>${escapeHtml(member.first_name)}</strong>, voici le point sur tes tâches en cours avec tes prochaines deadlines en priorité :
       </p>
 
       <h3 style="font-size:14px;color:#b45309;margin:0 0 10px 0;text-transform:uppercase;letter-spacing:0.04em;">
-        &#128293; Prochaine(s) échéance(s)
+        Prochaine(s) échéance(s)
       </h3>
       ${highlightedHtml}
 
@@ -381,7 +381,7 @@ Deno.serve(async (req) => {
     // Mode 'test' par défaut
     const testHtml = `
       <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#0f172a;">
-        <h2 style="color:#2563eb;">&#129302; 7robot — Mail de test (Suivi CDFR)</h2>
+        <h2 style="color:#2563eb;">7robot — Mail de test (Suivi CDFR)</h2>
         <p>Salut <strong>${escapeHtml(member.first_name)}</strong>,</p>
         <p>Ceci est un <strong>mail de test</strong> envoyé depuis l'annuaire 7robot pour vérifier que tu reçois bien les rappels de deadlines.</p>
         <p style="margin-top:20px;">
