@@ -185,6 +185,29 @@ html, body {
   box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
 }
 
+.brand-logo-img {
+  height: 44px;
+  width: auto;
+  display: block;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.auth-gate-logo-img {
+  height: 78px;
+  width: auto;
+  display: block;
+  object-fit: contain;
+  margin-bottom: 0.25rem;
+  border-radius: 10px;
+}
+
+[data-theme="dark"] .brand-logo-img,
+[data-theme="dark"] .auth-gate-logo-img {
+  background: rgba(255, 255, 255, 0.94);
+  padding: 4px 10px;
+}
+
 .brand-text h1 {
   margin: 0;
   font-size: 1.15rem;
