@@ -15,8 +15,9 @@ const state = {
     memberStatuses: {},
   },
   activePole: 'all',
-  activeView: 'table', // 'table' | 'kanban' | 'deadlines' | 'calendar' | 'people' | 'referents'
+  activeView: 'table', // 'table' | 'kanban' | 'deadlines' | 'calendar' | 'people' | 'referents' | 'add'
   showDoneArchive: false,
+  recentlyAddedIds: [],
   calendarYear: nowInit.getFullYear(),
   calendarMonth: nowInit.getMonth(), // 0..11
   calendarShowEvents: true,
@@ -158,6 +159,243 @@ function extractNames(raw) {
     .map((s) => s.replaceAll('?', '').trim())
     .filter((s) => s.length > 1);
 }
+
+function getKnownNames(mode = 'all') {
+  const names = new Map();
+  const add = (n) => {
+    const key = n.toLowerCase();
+    if (!names.has(key)) names.set(key, n);
+  };
+  state.tasks.forEach((t) => {
+    if (mode === 'all' || mode === 'responsible') {
+      extractNames(t.responsibles).forEach(add);
+    }
+    if (mode === 'all' || mode === 'referent') {
+      extractNames(t.referent2A).forEach(add);
+    }
+  });
+  return Array.from(names.values()).sort((a, b) => a.localeCompare(b, 'fr'));
+}
+
+function createTagPicker(container, options = {}) {
+  const {
+    inputId = '',
+    placeholder = 'Tapez un prénom...',
+    suggestions = [],
+    initialValues = [],
+    disabled = false,
+    showQuickPicks = false,
+    onChange = null,
+  } = options;
+
+  let selected = Array.from(new Set(initialValues.filter(Boolean)));
+  let activeIndex = -1;
+
+  container.innerHTML = `
+    <div class="tag-picker-box ${disabled ? 'is-disabled' : ''}">
+      <div class="tag-chips-inline" style="display:contents;"></div>
+      <input type="text" class="tag-picker-input" ${inputId ? `id="${inputId}"` : ''} placeholder="${escapeHtml(placeholder)}" autocomplete="off" ${disabled ? 'disabled' : ''} />
+    </div>
+    <div class="tag-suggestions hidden"></div>
+    ${showQuickPicks && !disabled ? '<div class="tag-quick-list"></div>' : ''}
+  `;
+
+  const box = container.querySelector('.tag-picker-box');
+  const chipsWrap = container.querySelector('.tag-chips-inline');
+  const input = container.querySelector('.tag-picker-input');
+  const dropdown = container.querySelector('.tag-suggestions');
+  const quickWrap = container.querySelector('.tag-quick-list');
+
+  const notify = () => {
+    if (onChange) onChange(selected.join(', '));
+  };
+
+  const addName = (rawName) => {
+    const clean = String(rawName || '').trim().replace(/,+$/, '').trim();
+    if (!clean) return;
+    // Utiliser la casse existante si le prénom est déjà connu
+    const known = suggestions.find(
+      (s) => s.toLowerCase() === clean.toLowerCase()
+    );
+    const finalName = known || clean;
+    if (!selected.some((s) => s.toLowerCase() === finalName.toLowerCase())) {
+      selected.push(finalName);
+      renderChips();
+      renderQuickPicks();
+      notify();
+    }
+    input.value = '';
+    hideDropdown();
+  };
+
+  const removeName = (name) => {
+    selected = selected.filter((s) => s !== name);
+    renderChips();
+    renderQuickPicks();
+    notify();
+  };
+
+  const renderChips = () => {
+    chipsWrap.innerHTML = selected
+      .map(
+        (name) => `
+        <span class="tag-chip">
+          ${escapeHtml(name)}
+          ${disabled ? '' : `<button type="button" class="tag-chip-remove" data-remove="${escapeHtml(name)}" aria-label="Retirer ${escapeHtml(name)}">✕</button>`}
+        </span>
+      `
+      )
+      .join('');
+  };
+
+  const renderQuickPicks = () => {
+    if (!quickWrap) return;
+    const remaining = suggestions.filter(
+      (s) => !selected.some((sel) => sel.toLowerCase() === s.toLowerCase())
+    );
+    quickWrap.innerHTML = remaining
+      .slice(0, 10)
+      .map(
+        (name) =>
+          `<button type="button" class="tag-quick-btn" data-quick-add="${escapeHtml(name)}">+ ${escapeHtml(name)}</button>`
+      )
+      .join('');
+  };
+
+  const hideDropdown = () => {
+    dropdown.classList.add('hidden');
+    dropdown.innerHTML = '';
+    activeIndex = -1;
+  };
+
+  const renderDropdown = () => {
+    if (disabled) return;
+    const q = input.value.trim().toLowerCase();
+    const filtered = suggestions.filter(
+      (s) =>
+        !selected.some((sel) => sel.toLowerCase() === s.toLowerCase()) &&
+        (!q || s.toLowerCase().includes(q))
+    );
+
+    const items = filtered.slice(0, 8).map((name) => ({
+      value: name,
+      label: name,
+      isNew: false,
+    }));
+
+    if (
+      q &&
+      !suggestions.some((s) => s.toLowerCase() === q) &&
+      !selected.some((s) => s.toLowerCase() === q)
+    ) {
+      items.push({
+        value: input.value.trim(),
+        label: `Ajouter « ${input.value.trim()} »`,
+        isNew: true,
+      });
+    }
+
+    if (items.length === 0) {
+      hideDropdown();
+      return;
+    }
+
+    activeIndex = 0;
+    dropdown.innerHTML = items
+      .map(
+        (item, idx) => `
+        <button type="button" class="tag-suggestion-item ${idx === 0 ? 'is-active' : ''}" data-suggest-val="${escapeHtml(item.value)}">
+          <span>${escapeHtml(item.label)}</span>
+          <small style="opacity:0.65;">${item.isNew ? 'Nouveau' : 'Entrée'}</small>
+        </button>
+      `
+      )
+      .join('');
+    dropdown.classList.remove('hidden');
+  };
+
+  if (!disabled) {
+    box.addEventListener('click', (e) => {
+      const rem = e.target.closest('[data-remove]');
+      if (rem) {
+        removeName(rem.dataset.remove);
+        return;
+      }
+      input.focus();
+    });
+
+    input.addEventListener('input', renderDropdown);
+    input.addEventListener('focus', () => {
+      if (input.value.trim() || suggestions.length > 0) renderDropdown();
+    });
+    input.addEventListener('blur', () => {
+      setTimeout(hideDropdown, 160);
+    });
+
+    input.addEventListener('keydown', (e) => {
+      const btns = Array.from(dropdown.querySelectorAll('.tag-suggestion-item'));
+      if (e.key === 'ArrowDown' && btns.length > 0) {
+        e.preventDefault();
+        activeIndex = (activeIndex + 1) % btns.length;
+        btns.forEach((b, i) => b.classList.toggle('is-active', i === activeIndex));
+      } else if (e.key === 'ArrowUp' && btns.length > 0) {
+        e.preventDefault();
+        activeIndex = (activeIndex - 1 + btns.length) % btns.length;
+        btns.forEach((b, i) => b.classList.toggle('is-active', i === activeIndex));
+      } else if (e.key === 'Enter' || e.key === ',') {
+        e.preventDefault();
+        if (btns.length > 0 && activeIndex >= 0 && !dropdown.classList.contains('hidden')) {
+          addName(btns[activeIndex].dataset.suggestVal);
+        } else if (input.value.trim()) {
+          addName(input.value);
+        }
+      } else if (e.key === 'Backspace' && !input.value && selected.length > 0) {
+        removeName(selected[selected.length - 1]);
+      } else if (e.key === 'Escape') {
+        hideDropdown();
+      }
+    });
+
+    dropdown.addEventListener('mousedown', (e) => {
+      const btn = e.target.closest('[data-suggest-val]');
+      if (btn) {
+        e.preventDefault();
+        addName(btn.dataset.suggestVal);
+      }
+    });
+
+    if (quickWrap) {
+      quickWrap.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-quick-add]');
+        if (btn) addName(btn.dataset.quickAdd);
+      });
+    }
+  }
+
+  renderChips();
+  renderQuickPicks();
+  notify();
+
+  return {
+    getValue() {
+      if (input.value.trim()) {
+        addName(input.value);
+      }
+      return selected.join(', ');
+    },
+    clear() {
+      selected = [];
+      input.value = '';
+      renderChips();
+      renderQuickPicks();
+      hideDropdown();
+      notify();
+    },
+  };
+}
+
+let modalRespPicker = null;
+let modalRefPicker = null;
 
 function taskMatchesPerson(task, personName, personRole = 'all') {
   const target = personName.toLowerCase();
@@ -1243,6 +1481,201 @@ function renderDoneArchiveView(doneTasks) {
   });
 }
 
+// ==================== RENDERING: QUICK ADD VIEW (BUREAU) ====================
+function renderQuickAddView() {
+  const container = $('#view-container');
+  const defaultPole =
+    state.activePole === 'all' ? 'robot-principal' : state.activePole;
+  const themes = getThemesForPole(defaultPole);
+
+  const recentTasks = state.recentlyAddedIds
+    .map((id) => state.tasks.find((t) => t.id === id))
+    .filter(Boolean);
+
+  const recentHtml =
+    recentTasks.length > 0
+      ? `
+        <div class="quick-add-recent">
+          <h3>🆕 Ajoutées récemment (${recentTasks.length})</h3>
+          <div class="deadline-list">
+            ${recentTasks
+              .map((t) => {
+                const pole = getPoleInfo(t.pole);
+                return `
+                  <article class="deadline-card" data-open-task="${t.id}">
+                    <div class="deadline-card-head">
+                      <span class="badge ${getThemeClass(t.theme)}">${escapeHtml(t.theme)}</span>
+                      <span class="badge ${getStatusClass(t.status)}">${escapeHtml(t.status)}</span>
+                    </div>
+                    <div class="deadline-card-title">${escapeHtml(t.title)}</div>
+                    <div class="deadline-card-meta">
+                      <span>${pole.icon} ${escapeHtml(pole.shortLabel)} · 👤 ${escapeHtml(t.responsibles || 'Non assigné')}</span>
+                      ${t.referent2A ? `<span>🎓 ${escapeHtml(t.referent2A)}</span>` : ''}
+                    </div>
+                  </article>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+      `
+      : '';
+
+  container.innerHTML = `
+    <div class="quick-add-card">
+      <div class="quick-add-header">
+        <div>
+          <h2>➕ Ajouter une tâche rapidement</h2>
+          <p>Tapez les premières lettres d'un prénom pour l'ajouter en pastille — vous pouvez assigner plusieurs responsables et plusieurs référents 2A.</p>
+        </div>
+      </div>
+
+      <form id="form-quick-add" class="quick-add-form">
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="qa-pole">Pôle</label>
+            <select id="qa-pole" required>
+              <option value="robot-principal" ${defaultPole === 'robot-principal' ? 'selected' : ''}>🤖 Robot Principal</option>
+              <option value="pamis" ${defaultPole === 'pamis' ? 'selected' : ''}>⚡ PAMIs</option>
+              <option value="zone-de-calcul" ${defaultPole === 'zone-de-calcul' ? 'selected' : ''}>🧠 Zone de Calcul</option>
+              <option value="bureau" ${defaultPole === 'bureau' ? 'selected' : ''}>🔑 Bureau (privé)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="qa-theme">Thème</label>
+            <select id="qa-theme" required>
+              ${themes.map((th) => `<option value="${escapeHtml(th)}">${escapeHtml(th)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="qa-title">Tâche / Sous-projet</label>
+          <input type="text" id="qa-title" required placeholder="Ex: Conception pince, Commande pulls 7robot, Test odométrie..." />
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="qa-resp-input">Responsable(s) — plusieurs possibles</label>
+            <div class="tag-picker" id="qa-resp-picker"></div>
+          </div>
+          <div class="form-group">
+            <label for="qa-ref-input">Référent(s) 2A — plusieurs possibles</label>
+            <div class="tag-picker" id="qa-ref-picker"></div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="qa-deliverable">Objectif / Livrable (optionnel)</label>
+          <input type="text" id="qa-deliverable" placeholder="Ex: Prototype fonctionnel testé sur table" />
+        </div>
+
+        <div class="form-grid-3">
+          <div class="form-group">
+            <label for="qa-deadline">Date limite</label>
+            <input type="date" id="qa-deadline" />
+          </div>
+          <div class="form-group">
+            <label for="qa-priority">Priorité</label>
+            <select id="qa-priority">
+              <option value="Basse">Basse</option>
+              <option value="Moyenne" selected>Moyenne</option>
+              <option value="Haute">Haute</option>
+              <option value="Urgente">Urgente</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="qa-status">Statut initial</label>
+            <select id="qa-status">
+              <option value="À faire" selected>À faire</option>
+              <option value="En cours">En cours</option>
+              <option value="En attente">En attente</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="qa-remarks">Remarques (optionnel)</label>
+          <textarea id="qa-remarks" rows="2" placeholder="Infos utiles, liens, contraintes..."></textarea>
+        </div>
+
+        <div class="quick-add-actions">
+          <button type="submit" class="btn btn-ghost" data-qa-mode="stay">➕ Ajouter et en créer une autre</button>
+          <button type="submit" class="btn btn-primary" data-qa-mode="view">✅ Ajouter la tâche</button>
+        </div>
+      </form>
+    </div>
+    ${recentHtml}
+  `;
+
+  const allKnown = getKnownNames('all');
+  const knownRefs = getKnownNames('referent');
+  const refSuggestions = Array.from(new Set([...knownRefs, ...allKnown]));
+
+  const qaRespPicker = createTagPicker($('#qa-resp-picker'), {
+    inputId: 'qa-resp-input',
+    placeholder: 'Tapez un prénom (ex: Val, Luc...) + Entrée',
+    suggestions: allKnown,
+    showQuickPicks: true,
+  });
+
+  const qaRefPicker = createTagPicker($('#qa-ref-picker'), {
+    inputId: 'qa-ref-input',
+    placeholder: 'Tapez un référent (ex: Val, Tug...) + Entrée',
+    suggestions: refSuggestions,
+    showQuickPicks: true,
+  });
+
+  $('#qa-pole').addEventListener('change', (e) => {
+    const ths = getThemesForPole(e.target.value);
+    $('#qa-theme').innerHTML = ths
+      .map((th) => `<option value="${escapeHtml(th)}">${escapeHtml(th)}</option>`)
+      .join('');
+  });
+
+  let submitMode = 'view';
+  container.querySelectorAll('[data-qa-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      submitMode = btn.dataset.qaMode;
+    });
+  });
+
+  $('#form-quick-add').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const newTask = {
+      id: `task-${Date.now()}`,
+      pole: $('#qa-pole').value,
+      theme: $('#qa-theme').value,
+      title: $('#qa-title').value.trim(),
+      responsibles: qaRespPicker.getValue(),
+      referent2A: qaRefPicker.getValue(),
+      deliverable: $('#qa-deliverable').value.trim(),
+      deadline: $('#qa-deadline').value,
+      priority: $('#qa-priority').value,
+      status: $('#qa-status').value,
+      remarks: $('#qa-remarks').value.trim(),
+    };
+
+    try {
+      await Storage.createTask(newTask, state.role);
+      state.tasks.push(newTask);
+      state.recentlyAddedIds.unshift(newTask.id);
+      if (state.recentlyAddedIds.length > 6) state.recentlyAddedIds.pop();
+      showToast(`Tâche « ${newTask.title} » ajoutée`, 'success');
+
+      if (submitMode === 'stay') {
+        renderAll();
+        setTimeout(() => $('#qa-title')?.focus(), 30);
+      } else {
+        state.activeView = 'table';
+        renderAll();
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+}
+
 // ==================== MASTER RENDER ====================
 function renderAll() {
   if (state.role !== 'bureau' && state.activePole === 'bureau') {
@@ -1256,7 +1689,9 @@ function renderAll() {
 
   if (
     state.role === 'membre' &&
-    (state.activeView === 'table' || state.activeView === 'referents')
+    (state.activeView === 'table' ||
+      state.activeView === 'referents' ||
+      state.activeView === 'add')
   ) {
     state.activeView = 'kanban';
   }
@@ -1286,6 +1721,8 @@ function renderAll() {
 
   if (state.showDoneArchive) {
     renderDoneArchiveView(doneTasks);
+  } else if (state.activeView === 'add') {
+    renderQuickAddView();
   } else if (state.activeView === 'table') {
     renderTableView(activeTasks);
   } else if (state.activeView === 'kanban') {
@@ -1397,13 +1834,34 @@ function openTaskModal(taskId = null, prefillDeadline = '') {
   const isBureau = state.role === 'bureau';
   const canEditMemberFields = state.role === 'membre' || isBureau;
 
+  const allKnown = getKnownNames('all');
+  const knownRefs = getKnownNames('referent');
+  modalRespPicker = createTagPicker($('#modal-resp-picker'), {
+    inputId: 'task-responsibles-input',
+    placeholder: 'Tapez un prénom + Entrée',
+    suggestions: allKnown,
+    initialValues: extractNames(task.responsibles),
+    disabled: !isBureau,
+    onChange: (val) => {
+      $('#task-responsibles').value = val;
+    },
+  });
+  modalRefPicker = createTagPicker($('#modal-ref-picker'), {
+    inputId: 'task-referent-input',
+    placeholder: 'Tapez un référent + Entrée',
+    suggestions: Array.from(new Set([...knownRefs, ...allKnown])),
+    initialValues: extractNames(task.referent2A),
+    disabled: !isBureau,
+    onChange: (val) => {
+      $('#task-referent').value = val;
+    },
+  });
+
   // Champs réservés au Bureau
   [
     '#task-pole',
     '#task-theme',
     '#task-title',
-    '#task-responsibles',
-    '#task-referent',
     '#task-deliverable',
     '#task-deadline',
     '#task-priority',
@@ -1762,6 +2220,12 @@ function bindEvents() {
     e.preventDefault();
     const id = $('#task-id').value;
     const isNew = !id;
+    const responsiblesVal = modalRespPicker
+      ? modalRespPicker.getValue()
+      : $('#task-responsibles').value.trim();
+    const referentVal = modalRefPicker
+      ? modalRefPicker.getValue()
+      : $('#task-referent').value.trim();
 
     try {
       if (isNew) {
@@ -1770,8 +2234,8 @@ function bindEvents() {
           pole: $('#task-pole').value,
           theme: $('#task-theme').value,
           title: $('#task-title').value.trim(),
-          responsibles: $('#task-responsibles').value.trim(),
-          referent2A: $('#task-referent').value.trim(),
+          responsibles: responsiblesVal,
+          referent2A: referentVal,
           deliverable: $('#task-deliverable').value.trim(),
           deadline: $('#task-deadline').value,
           priority: $('#task-priority').value,
@@ -1788,8 +2252,8 @@ function bindEvents() {
                 pole: $('#task-pole').value,
                 theme: $('#task-theme').value,
                 title: $('#task-title').value.trim(),
-                responsibles: $('#task-responsibles').value.trim(),
-                referent2A: $('#task-referent').value.trim(),
+                responsibles: responsiblesVal,
+                referent2A: referentVal,
                 deliverable: $('#task-deliverable').value.trim(),
                 deadline: $('#task-deadline').value,
                 priority: $('#task-priority').value,

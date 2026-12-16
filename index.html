@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=20261216b" />
+  <link rel="stylesheet" href="css/styles.css?v=20261216c" />
 </head>
 <body>
   <!-- ==================== ÉCRAN DE CONNEXION OBLIGATOIRE ==================== -->
@@ -152,6 +152,7 @@
           <button class="view-btn" data-view="calendar">📆 Calendrier</button>
           <button class="view-btn" data-view="people">👤 Par membre</button>
           <button class="view-btn bureau-only hidden" data-view="referents">🎓 Référents</button>
+          <button class="view-btn bureau-only hidden" data-view="add">➕ Ajouter</button>
         </div>
 
         <button class="btn btn-primary bureau-only hidden" id="btn-new-task">+ Nouvelle tâche</button>
@@ -302,12 +303,14 @@
 
         <div class="form-grid-2">
           <div class="form-group">
-            <label for="task-responsibles">Responsable(s)</label>
-            <input type="text" id="task-responsibles" placeholder="Ex: Valentin, Achille" />
+            <label for="task-responsibles-input">Responsable(s)</label>
+            <div class="tag-picker" id="modal-resp-picker"></div>
+            <input type="hidden" id="task-responsibles" />
           </div>
           <div class="form-group">
-            <label for="task-referent">Référent 2A</label>
-            <input type="text" id="task-referent" placeholder="Ex: Valentin" />
+            <label for="task-referent-input">Référent(s) 2A</label>
+            <div class="tag-picker" id="modal-ref-picker"></div>
+            <input type="hidden" id="task-referent" />
           </div>
         </div>
 
@@ -446,6 +449,6 @@
   <!-- Toast notifications -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="js/app.js?v=20261216b"></script>
+  <script type="module" src="js/app.js?v=20261216c"></script>
 </body>
 </html>
