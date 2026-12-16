@@ -2650,8 +2650,7 @@ html, body {
     background: var(--primary-soft);
   }
   .trash-dropzone {
-    bottom: 4.8rem;
-    right: 0.85rem;
+    display: none !important;
   }
   .toast-container {
     bottom: 4.8rem;

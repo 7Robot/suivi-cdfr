@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=20261216v" />
+  <link rel="stylesheet" href="css/styles.css?v=20261216w" />
 </head>
 <body>
   <!-- ==================== ÉCRAN DE CONNEXION OBLIGATOIRE ==================== -->
@@ -197,7 +197,7 @@
       </select>
 
       <button class="btn btn-ghost btn-sm bureau-only hidden" id="btn-reset-filters">Réinitialiser</button>
-      <button class="btn btn-done-archive btn-sm" id="btn-toggle-done-view" title="Voir les tâches terminées (archivées)">✅ Terminées (<span id="done-archive-count">0</span>)</button>
+      <button class="btn btn-done-archive btn-sm bureau-only hidden" id="btn-toggle-done-view" title="Voir les tâches terminées (archivées)">✅ Terminées (<span id="done-archive-count">0</span>)</button>
     </section>
 
     <!-- Active person summary banner -->
@@ -257,7 +257,7 @@
           <button type="button" class="mobile-nav-item" data-mobile-view="people">👤 Par membre</button>
           <button type="button" class="mobile-nav-item bureau-only hidden" data-mobile-view="referents">🎓 Référents</button>
           <button type="button" class="mobile-nav-item bureau-only hidden" data-mobile-view="directory">📇 Annuaire</button>
-          <button type="button" class="mobile-nav-item" id="btn-mobile-done-view">✅ Tâches terminées (<span id="mobile-done-count">0</span>)</button>
+          <button type="button" class="mobile-nav-item bureau-only hidden" id="btn-mobile-done-view">✅ Tâches terminées (<span id="mobile-done-count">0</span>)</button>
         </div>
 
         <div class="mobile-drawer-section">
@@ -398,7 +398,7 @@
             <select id="task-status">
               <option value="À commencer">À commencer</option>
               <option value="En cours">En cours</option>
-              <option value="Terminé">Terminé</option>
+              <option value="Terminé" id="task-status-done-opt">Terminé</option>
             </select>
           </div>
         </div>
@@ -576,6 +576,6 @@
   <!-- Toast notifications -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="js/app.js?v=20261216v"></script>
+  <script type="module" src="js/app.js?v=20261216w"></script>
 </body>
 </html>

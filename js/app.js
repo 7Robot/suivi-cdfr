@@ -17,7 +17,7 @@ const state = {
     memberStatuses: {},
   },
   activePole: 'all',
-  activeView: 'table', // 'table' | 'kanban' | 'deadlines' | 'calendar' | 'people' | 'referents' | 'directory' | 'add'
+  activeView: 'people', // 'people' par défaut pour Membre et Bureau
   showDoneArchive: false,
   recentlyAddedIds: [],
   calendarYear: nowInit.getFullYear(),
@@ -80,6 +80,7 @@ function showToast(message, type = 'info', undoAction = null) {
 }
 
 function renderTaskCheckButton(task) {
+  if (!isBureauView()) return '';
   const isDone = task.status === 'Terminé';
   return `<button type="button" class="task-check-btn ${isDone ? 'is-checked' : ''}" data-toggle-done="${task.id}" title="${isDone ? 'Décocher pour repasser en cours' : 'Cocher pour marquer comme terminée'}" aria-label="${isDone ? 'Décocher la tâche' : 'Marquer comme terminée'}">✓</button>`;
 }
@@ -2094,9 +2095,10 @@ function renderAll() {
       state.activeView === 'directory' ||
       state.activeView === 'add')
   ) {
-    state.activeView = 'kanban';
+    state.activeView = 'people';
   }
   if (effRole === 'membre') {
+    state.showDoneArchive = false;
     state.filters.search = '';
     state.filters.theme = '';
     state.filters.status = '';
@@ -2176,6 +2178,10 @@ async function handleQuickStatusChange(taskId, newStatus) {
 }
 
 async function handleToggleDoneTask(taskId) {
+  if (!isBureauView()) {
+    showToast('Seul le Bureau peut valider une tâche comme terminée.', 'error');
+    return;
+  }
   const task = state.tasks.find((t) => t.id === taskId);
   if (!task) return;
   const prevStatus = task.status;
@@ -2321,6 +2327,11 @@ function openTaskModal(taskId = null, prefillDeadline = '') {
   // Champs ouverts aux Membres et au Bureau
   $('#task-status').disabled = !canEditMemberFields;
   $('#task-remarks').disabled = !canEditMemberFields;
+  const doneOpt = $('#task-status-done-opt');
+  if (doneOpt) {
+    doneOpt.hidden = !isBureau;
+    doneOpt.disabled = !isBureau;
+  }
 
   $('#deadline-lock-label').classList.toggle('hidden', isBureau);
   $('#btn-save-task').classList.toggle('hidden', !canEditMemberFields);
@@ -2666,7 +2677,7 @@ function bindEvents() {
       state.role = await Storage.login(role, password);
       state.previewAsMember = false;
       state.showDoneArchive = false;
-      if (state.role === 'membre') state.activeView = 'kanban';
+      state.activeView = 'people';
       $('#gate-password').value = '';
       await loadProtectedData();
       await startRealtimeSync();
@@ -2742,7 +2753,7 @@ function bindEvents() {
       state.role = await Storage.login(role, password);
       state.previewAsMember = false;
       state.showDoneArchive = false;
-      if (state.role === 'membre') state.activeView = 'kanban';
+      state.activeView = 'people';
       closeModal('modal-auth');
       await loadProtectedData();
       await startRealtimeSync();
@@ -2765,7 +2776,7 @@ function bindEvents() {
     if (state.role !== 'bureau') return;
     state.previewAsMember = !state.previewAsMember;
     if (state.previewAsMember) {
-      state.activeView = 'kanban';
+      state.activeView = 'people';
       state.showDoneArchive = false;
     }
     renderAll();

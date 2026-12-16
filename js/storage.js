@@ -221,7 +221,10 @@ export const Storage = {
       throw new Error('Connectez-vous pour modifier une tâche.');
     }
 
-    // Un membre ne peut modifier QUE status & remarks (doublé côté serveur par RLS + trigger)
+    // Un membre ne peut modifier QUE status (hors 'Terminé') & remarks
+    if (role !== 'bureau' && patch.status === 'Terminé') {
+      throw new Error('Seul le Bureau peut valider une tâche comme terminée.');
+    }
     const safePatch =
       role === 'bureau'
         ? patch
