@@ -377,9 +377,16 @@ export const Storage = {
       body: { mode: 'test', memberId: member.id },
     });
     if (error) {
-      throw new Error(
-        `Envoi impossible : vérifiez que la fonction Supabase "send-deadline-mail" est déployée (${error.message}).`
-      );
+      let detail = error.message;
+      try {
+        if (error.context && typeof error.context.json === 'function') {
+          const body = await error.context.json();
+          if (body?.error) detail = body.error;
+        }
+      } catch {
+        // ignore
+      }
+      throw new Error(`Envoi impossible : ${detail}`);
     }
     if (data?.error) {
       throw new Error(data.error);
