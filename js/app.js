@@ -5,10 +5,13 @@ import { APP_CONFIG } from './config.js';
 import { BUREAU_THEMES, POLES, STATUSES, TECH_THEMES } from './initial-data.js';
 import { Storage } from './storage.js?v=20261216z';
 
+const MY_NAME_STORAGE_KEY = '7robot_my_name';
+
 const nowInit = new Date();
 const state = {
   role: null, // null (non connecté) | 'membre' | 'bureau'
   previewAsMember: false,
+  myName: localStorage.getItem(MY_NAME_STORAGE_KEY) || '',
   tasks: [],
   events: [],
   members: [],
@@ -1674,6 +1677,12 @@ function renderPeopleView(tasks) {
   }
 
   entries.sort((a, b) => {
+    if (state.myName) {
+      const aIsMe = a[0].toLowerCase() === state.myName.toLowerCase();
+      const bIsMe = b[0].toLowerCase() === state.myName.toLowerCase();
+      if (aIsMe && !bIsMe) return -1;
+      if (bIsMe && !aIsMe) return 1;
+    }
     if (a[0] === 'Non assigné') return 1;
     if (b[0] === 'Non assigné') return -1;
     return b[1].length - a[1].length || a[0].localeCompare(b[0], 'fr');
@@ -1724,13 +1733,16 @@ function renderPeopleView(tasks) {
         })
         .join('');
 
+      const isMe =
+        Boolean(state.myName) &&
+        name.toLowerCase() === state.myName.toLowerCase();
       return `
-        <article class="person-card card-member-${memberStatus}">
+        <article class="person-card card-member-${memberStatus} ${isMe ? 'is-me-card' : ''}">
           <div class="person-card-header">
             <div class="person-card-identity">
               <div class="person-avatar">${escapeHtml(initials)}</div>
               <div>
-                <h3 class="person-card-name">${escapeHtml(name)}</h3>
+                <h3 class="person-card-name">${isMe ? '⭐ ' : ''}${escapeHtml(name)}</h3>
                 ${isBureauView() ? `<div class="person-card-stats">${items.length} active(s) · ${inProgress} en cours · ${todo} à commencer</div>` : ''}
               </div>
             </div>
@@ -2104,6 +2116,61 @@ function renderDirectoryView() {
   }
 }
 
+function renderMyTasksButton() {
+  const btn = $('#btn-my-tasks');
+  const menuBtn = $('#btn-change-my-name');
+  if (!btn) return;
+  const isFilteredOnMe =
+    Boolean(state.myName) &&
+    state.filters.person.toLowerCase() === state.myName.toLowerCase();
+
+  btn.classList.toggle('active', isFilteredOnMe);
+  if (state.myName) {
+    btn.textContent = isFilteredOnMe
+      ? `⭐ ${state.myName} ✓`
+      : `⭐ Mes tâches (${state.myName})`;
+    if (menuBtn) menuBtn.textContent = `⭐ Mon prénom (${state.myName})`;
+  } else {
+    btn.textContent = '⭐ Mes tâches';
+    if (menuBtn) menuBtn.textContent = '⭐ Choisir mon prénom';
+  }
+}
+
+function openMyNameModal() {
+  const grid = $('#my-name-grid');
+  const forgetBtn = $('#btn-forget-my-name');
+  const names = getKnownNames('all');
+
+  forgetBtn.classList.toggle('hidden', !state.myName);
+
+  grid.innerHTML =
+    names.length === 0
+      ? '<div style="font-size:0.84rem;color:var(--text-muted);">Aucun prénom trouvé dans les tâches.</div>'
+      : names
+          .map((name) => {
+            const selected =
+              state.myName &&
+              state.myName.toLowerCase() === name.toLowerCase();
+            return `<button type="button" class="my-name-option ${selected ? 'is-selected' : ''}" data-pick-my-name="${escapeHtml(name)}">${escapeHtml(name)}</button>`;
+          })
+          .join('');
+
+  grid.querySelectorAll('[data-pick-my-name]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const picked = btn.dataset.pickMyName;
+      state.myName = picked;
+      localStorage.setItem(MY_NAME_STORAGE_KEY, picked);
+      state.filters.person = picked;
+      $('#filter-person').value = picked;
+      closeModal('modal-my-name');
+      renderAll();
+      showToast(`⭐ Prénom « ${picked} » mémorisé sur cet appareil`, 'success');
+    });
+  });
+
+  openModal('modal-my-name');
+}
+
 function openMemberModal(memberId = null) {
   const isNew = !memberId;
   const m = isNew
@@ -2399,6 +2466,7 @@ function renderAll() {
   renderRoleUI();
   if (!state.role) return;
 
+  renderMyTasksButton();
   renderCountdown();
   populateThemeFilter();
   populatePersonFilter();
@@ -3026,6 +3094,39 @@ function bindEvents() {
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeRoleMenu();
+  });
+
+  // Bouton ⭐ Mes tâches (prénom mémorisé sur l'appareil)
+  $('#btn-my-tasks').addEventListener('click', () => {
+    if (!state.myName) {
+      openMyNameModal();
+      return;
+    }
+    const isMe =
+      state.filters.person.toLowerCase() === state.myName.toLowerCase();
+    state.filters.person = isMe ? '' : state.myName;
+    $('#filter-person').value = state.filters.person;
+    renderAll();
+  });
+
+  $('#btn-change-my-name').addEventListener('click', () => {
+    closeRoleMenu();
+    openMyNameModal();
+  });
+
+  $('#btn-forget-my-name').addEventListener('click', () => {
+    if (
+      state.myName &&
+      state.filters.person.toLowerCase() === state.myName.toLowerCase()
+    ) {
+      state.filters.person = '';
+      $('#filter-person').value = '';
+    }
+    state.myName = '';
+    localStorage.removeItem(MY_NAME_STORAGE_KEY);
+    closeModal('modal-my-name');
+    renderAll();
+    showToast('Prénom mémorisé effacé', 'info');
   });
 
   // Auth modal

@@ -462,6 +462,58 @@ html, body {
   border-color: var(--green);
 }
 
+.btn-my-tasks {
+  background: var(--amber-soft);
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 40%, transparent);
+}
+
+.btn-my-tasks:hover {
+  background: color-mix(in srgb, var(--amber) 24%, transparent);
+}
+
+.btn-my-tasks.active {
+  background: var(--amber);
+  color: #fff;
+  border-color: var(--amber);
+}
+
+.my-name-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 0.45rem;
+}
+
+.my-name-option {
+  padding: 0.55rem 0.65rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.12s ease;
+}
+
+.my-name-option:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.my-name-option.is-selected {
+  border-color: var(--amber);
+  background: var(--amber);
+  color: #fff;
+}
+
+.person-card.is-me-card {
+  border-color: color-mix(in srgb, var(--amber) 60%, var(--border));
+}
+
 .done-archive-header {
   display: flex;
   align-items: center;

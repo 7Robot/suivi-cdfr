@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=20261216ac" />
+  <link rel="stylesheet" href="css/styles.css?v=20261216ad" />
 </head>
 <body>
   <!-- ==================== ÉCRAN DE CONNEXION OBLIGATOIRE ==================== -->
@@ -98,6 +98,7 @@
             🛠️ Membre ▾
           </button>
           <div class="role-menu hidden" id="role-menu" role="menu">
+            <button type="button" class="role-menu-item" id="btn-change-my-name" role="menuitem">⭐ Mon prénom</button>
             <button type="button" class="role-menu-item hidden" id="btn-install-pwa" role="menuitem">📲 Installer l'appli</button>
             <button type="button" class="role-menu-item hidden" id="btn-preview-member" role="menuitem">👀 Aperçu membre</button>
             <button type="button" class="role-menu-item" id="btn-auth" role="menuitem">🔄 Changer de rôle</button>
@@ -177,6 +178,8 @@
           <option value="">Tous les membres</option>
         </select>
       </div>
+
+      <button type="button" class="btn btn-my-tasks btn-sm" id="btn-my-tasks" title="Filtrer rapidement sur tes propres tâches">⭐ Mes tâches</button>
 
       <div class="search-box bureau-only hidden">
         <span class="search-icon">🔍</span>
@@ -570,6 +573,26 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: CHOISIR MON PRÉNOM (MÉMORISÉ LOCALEMENT) ==================== -->
+  <div class="modal-backdrop hidden" id="modal-my-name" role="dialog" aria-modal="true" aria-labelledby="modal-my-name-title">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h2 id="modal-my-name-title">⭐ Qui es-tu ?</h2>
+        <button class="icon-btn" data-close-modal="modal-my-name" aria-label="Fermer">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin:0;font-size:0.84rem;color:var(--text-muted);">
+          Choisis ton prénom une seule fois sur cet appareil : tes tâches remonteront en premier et le bouton <strong>⭐ Mes tâches</strong> filtrera sur toi en 1 clic.
+        </p>
+        <div class="my-name-grid" id="my-name-grid"></div>
+        <div class="modal-footer modal-footer-between">
+          <button type="button" class="btn btn-danger-ghost btn-sm hidden" id="btn-forget-my-name">Effacer mon prénom</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-close-modal="modal-my-name">Fermer</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Corbeille flottante drag & drop (Bureau uniquement) -->
   <div id="trash-dropzone" class="trash-dropzone bureau-only hidden" aria-label="Zone de suppression par glisser-déposer" title="Glissez une tâche ici pour la supprimer">
     <span class="trash-icon">🗑️</span>
@@ -579,6 +602,6 @@
   <!-- Toast notifications -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="js/app.js?v=20261216ac"></script>
+  <script type="module" src="js/app.js?v=20261216ad"></script>
 </body>
 </html>
