@@ -1317,6 +1317,20 @@ html, body {
   background: color-mix(in srgb, var(--primary-soft) 55%, var(--bg-card));
 }
 
+.calendar-cell.is-drag-over {
+  background: var(--primary-soft);
+  outline: 2px dashed var(--primary);
+  outline-offset: -2px;
+}
+
+.calendar-event[draggable="true"] {
+  cursor: grab;
+}
+
+.calendar-event.dragging {
+  opacity: 0.45;
+}
+
 .calendar-cell-head {
   display: flex;
   align-items: center;

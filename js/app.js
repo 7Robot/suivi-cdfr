@@ -1113,7 +1113,7 @@ function renderCalendarView(tasks) {
         else if (dlCls === 'deadline-soon') cls = 'calendar-event-soon';
       }
       itemsHtml.push(
-        `<button type="button" class="calendar-event ${cls}" data-open-task="${t.id}" title="Deadline : ${escapeHtml(t.title)} (${escapeHtml(t.status)}${t.responsibles ? ' — ' + escapeHtml(t.responsibles) : ''})">📌 ${pole.icon} ${escapeHtml(t.title)}</button>`
+        `<button type="button" class="calendar-event ${cls}" data-open-task="${t.id}" data-drag-task="${t.id}" draggable="${state.role === 'bureau'}" title="Deadline : ${escapeHtml(t.title)} (${escapeHtml(t.status)}${t.responsibles ? ' — ' + escapeHtml(t.responsibles) : ''})${state.role === 'bureau' ? ' · Glisser vers un autre jour pour déplacer' : ''}">📌 ${pole.icon} ${escapeHtml(t.title)}</button>`
       );
     });
 
@@ -1123,7 +1123,7 @@ function renderCalendarView(tasks) {
         : '';
 
     cellsHtml += `
-      <div class="calendar-cell ${isOther ? 'is-other-month' : ''} ${isToday ? 'is-today' : ''}">
+      <div class="calendar-cell ${isOther ? 'is-other-month' : ''} ${isToday ? 'is-today' : ''}" data-calendar-date="${iso}">
         <div class="calendar-cell-head">
           <span class="calendar-day-num">${cd}</span>
           ${addBtn}
@@ -1229,6 +1229,65 @@ function renderCalendarView(tasks) {
   $('#toggle-cal-deadlines').addEventListener('change', (e) => {
     state.calendarShowDeadlines = e.target.checked;
     renderAll();
+  });
+
+  if (state.role === 'bureau') {
+    setupCalendarDragAndDrop();
+  }
+}
+
+function setupCalendarDragAndDrop() {
+  let draggedCalTaskId = null;
+
+  $$('.calendar-event[data-drag-task]').forEach((el) => {
+    el.addEventListener('dragstart', (e) => {
+      draggedCalTaskId = el.dataset.dragTask;
+      el.classList.add('dragging');
+      e.dataTransfer.setData('text/plain', draggedCalTaskId);
+      e.dataTransfer.effectAllowed = 'move';
+    });
+    el.addEventListener('dragend', () => {
+      draggedCalTaskId = null;
+      el.classList.remove('dragging');
+      $$('.calendar-cell').forEach((c) => c.classList.remove('is-drag-over'));
+    });
+  });
+
+  $$('.calendar-cell[data-calendar-date]').forEach((cell) => {
+    cell.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      cell.classList.add('is-drag-over');
+    });
+    cell.addEventListener('dragleave', (e) => {
+      if (!cell.contains(e.relatedTarget)) {
+        cell.classList.remove('is-drag-over');
+      }
+    });
+    cell.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      cell.classList.remove('is-drag-over');
+      const taskId =
+        draggedCalTaskId || e.dataTransfer.getData('text/plain');
+      const newDate = cell.dataset.calendarDate;
+      if (!taskId || !newDate) return;
+
+      const task = state.tasks.find((t) => t.id === taskId);
+      if (!task || task.deadline === newDate) return;
+
+      try {
+        await Storage.updateTask(taskId, { deadline: newDate }, state.role);
+        task.deadline = newDate;
+        renderAll();
+        showToast(
+          `Deadline de « ${task.title} » déplacée au ${formatDateFr(newDate)}`,
+          'success'
+        );
+      } catch (err) {
+        showToast(err.message, 'error');
+        renderAll();
+      }
+    });
   });
 }
 
