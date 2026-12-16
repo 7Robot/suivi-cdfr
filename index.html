@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=20261216f" />
+  <link rel="stylesheet" href="css/styles.css?v=20261216g" />
 </head>
 <body>
   <!-- ==================== ÉCRAN DE CONNEXION OBLIGATOIRE ==================== -->
@@ -159,6 +159,7 @@
           <button class="view-btn" data-view="calendar">📆 Calendrier</button>
           <button class="view-btn" data-view="people">👤 Par membre</button>
           <button class="view-btn bureau-only hidden" data-view="referents">🎓 Référents</button>
+          <button class="view-btn bureau-only hidden" data-view="directory">📇 Annuaire</button>
           <button class="view-btn bureau-only hidden" data-view="add">➕ Ajouter</button>
         </div>
 
@@ -453,6 +454,54 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: MEMBRE ANNUAIRE (BUREAU) ==================== -->
+  <div class="modal-backdrop hidden" id="modal-member" role="dialog" aria-modal="true" aria-labelledby="modal-member-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="modal-member-title">Ajouter un membre</h2>
+        <button class="icon-btn" data-close-modal="modal-member" aria-label="Fermer">✕</button>
+      </div>
+      <form id="form-member" class="modal-body">
+        <input type="hidden" id="member-id" />
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="member-first-name">Prénom *</label>
+            <input type="text" id="member-first-name" required placeholder="Ex: Valentin" />
+          </div>
+          <div class="form-group">
+            <label for="member-last-name">Nom</label>
+            <input type="text" id="member-last-name" placeholder="Ex: Lillie" />
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="member-discord">Discord</label>
+            <input type="text" id="member-discord" placeholder="Ex: @pseudo" />
+          </div>
+          <div class="form-group">
+            <label for="member-email">Mail étudiant</label>
+            <input type="email" id="member-email" placeholder="prenom.nom@etu.toulouse-inp.fr" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="member-git">GitHub / Git (optionnel)</label>
+          <input type="text" id="member-git" placeholder="Ex: valentinlillie ou https://github.com/..." />
+        </div>
+
+        <div class="modal-footer modal-footer-between">
+          <button type="button" class="btn btn-danger hidden" id="btn-delete-member">🗑️ Supprimer</button>
+          <div class="modal-footer-right">
+            <button type="button" class="btn btn-ghost" data-close-modal="modal-member">Annuler</button>
+            <button type="submit" class="btn btn-primary">Enregistrer</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Corbeille flottante drag & drop (Bureau uniquement) -->
   <div id="trash-dropzone" class="trash-dropzone bureau-only hidden" aria-label="Zone de suppression par glisser-déposer" title="Glissez une tâche ici pour la supprimer">
     <span class="trash-icon">🗑️</span>
@@ -462,6 +511,6 @@
   <!-- Toast notifications -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="js/app.js?v=20261216f"></script>
+  <script type="module" src="js/app.js?v=20261216g"></script>
 </body>
 </html>

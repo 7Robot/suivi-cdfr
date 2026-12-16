@@ -11,12 +11,13 @@ const state = {
   previewAsMember: false,
   tasks: [],
   events: [],
+  members: [],
   settings: {
     competitionDate: APP_CONFIG.defaultCompetitionDate,
     memberStatuses: {},
   },
   activePole: 'all',
-  activeView: 'table', // 'table' | 'kanban' | 'deadlines' | 'calendar' | 'people' | 'referents' | 'add'
+  activeView: 'table', // 'table' | 'kanban' | 'deadlines' | 'calendar' | 'people' | 'referents' | 'directory' | 'add'
   showDoneArchive: false,
   recentlyAddedIds: [],
   calendarYear: nowInit.getFullYear(),
@@ -183,6 +184,11 @@ function getKnownNames(mode = 'all') {
       extractNames(t.referent2A).forEach(add);
     }
   });
+  if (mode === 'all' || mode === 'responsible') {
+    state.members.forEach((m) => {
+      if (m.firstName) add(m.firstName.trim());
+    });
+  }
   return Array.from(names.values()).sort((a, b) => a.localeCompare(b, 'fr'));
 }
 
@@ -1565,6 +1571,196 @@ function renderDoneArchiveView(doneTasks) {
   });
 }
 
+// ==================== RENDERING: DIRECTORY VIEW (BUREAU ONLY) ====================
+function formatGitLink(gitRaw) {
+  const val = (gitRaw || '').trim();
+  if (!val) return '<span style="opacity:0.4">—</span>';
+  const isUrl = /^https?:\/\//i.test(val);
+  const href = isUrl ? val : `https://github.com/${val.replace(/^@/, '')}`;
+  const label = isUrl ? val.replace(/^https?:\/\/(www\.)?/i, '') : `@${val.replace(/^@/, '')}`;
+  return `<a class="directory-link directory-mono" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`;
+}
+
+function renderDirectoryView() {
+  const container = $('#view-container');
+  const q = state.filters.search.trim().toLowerCase();
+
+  const filteredMembers = state.members
+    .filter((m) => {
+      if (!q) return true;
+      const hay = [m.firstName, m.lastName, m.discord, m.email, m.git]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    })
+    .sort((a, b) =>
+      `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`, 'fr')
+    );
+
+  // Détecter les prénoms présents dans les tâches mais pas encore dans l'annuaire
+  const existingFirstNames = new Set(
+    state.members.map((m) => (m.firstName || '').trim().toLowerCase())
+  );
+  const missingFromTasks = getKnownNames('all').filter(
+    (name) => !existingFirstNames.has(name.toLowerCase())
+  );
+
+  const rowsHtml = filteredMembers
+    .map((m) => {
+      const taskCount = state.tasks.filter(
+        (t) =>
+          t.status !== 'Terminé' &&
+          taskMatchesPerson(t, m.firstName, 'responsible')
+      ).length;
+      const emailHtml = m.email
+        ? `<a class="directory-link" href="mailto:${escapeHtml(m.email)}">${escapeHtml(m.email)}</a>`
+        : '<span style="opacity:0.4">—</span>';
+      const discordHtml = m.discord
+        ? `<span class="directory-mono">${escapeHtml(m.discord)}</span>`
+        : '<span style="opacity:0.4">—</span>';
+
+      return `
+        <tr>
+          <td><strong>${escapeHtml(m.firstName)}</strong></td>
+          <td>${escapeHtml(m.lastName) || '<span style="opacity:0.4">—</span>'}</td>
+          <td>${discordHtml}</td>
+          <td>${emailHtml}</td>
+          <td>${formatGitLink(m.git)}</td>
+          <td>${renderMemberStatusControl(m.firstName)}</td>
+          <td><span class="badge prio-moyenne">${taskCount} active(s)</span></td>
+          <td>
+            <button type="button" class="icon-btn" data-open-member="${m.id}" title="Modifier ce membre">✏️</button>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  container.innerHTML = `
+    <div class="pole-section">
+      <div class="directory-header">
+        <div>
+          <h2>📇 Annuaire des membres du projet (${filteredMembers.length})</h2>
+          <div style="font-size:0.78rem;color:var(--text-muted);">
+            Confidentiel — visible uniquement par le Bureau. Les prénoms ajoutés ici sont proposés dans l'auto-complétion des tâches.
+          </div>
+        </div>
+        <div class="directory-actions">
+          ${
+            missingFromTasks.length > 0
+              ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-sync-members-from-tasks" title="Pré-remplir les prénoms déjà présents dans les tâches">⚡ Pré-remplir (${missingFromTasks.length})</button>`
+              : ''
+          }
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-export-members-csv">⬇️ Export CSV</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-new-member">+ Ajouter un membre</button>
+        </div>
+      </div>
+      ${
+        filteredMembers.length === 0
+          ? `<div class="empty-state" style="border:none;border-radius:0;">
+              Aucun membre enregistré dans l'annuaire pour le moment.<br/>
+              Cliquez sur <strong>+ Ajouter un membre</strong>${missingFromTasks.length > 0 ? ` ou sur <strong>⚡ Pré-remplir (${missingFromTasks.length})</strong> pour importer les prénoms des tâches existantes` : ''}.
+            </div>`
+          : `
+        <div class="table-wrap">
+          <table class="tasks-table">
+            <thead>
+              <tr>
+                <th>Prénom</th>
+                <th>Nom</th>
+                <th>Discord</th>
+                <th>Mail étudiant</th>
+                <th>Git</th>
+                <th>Présence</th>
+                <th>Tâches</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+      `
+      }
+    </div>
+  `;
+
+  $('#btn-new-member').addEventListener('click', () => openMemberModal(null));
+  $('#btn-export-members-csv').addEventListener('click', exportMembersCsv);
+
+  const syncBtn = $('#btn-sync-members-from-tasks');
+  if (syncBtn) {
+    syncBtn.addEventListener('click', async () => {
+      if (
+        !confirm(
+          `Ajouter automatiquement les ${missingFromTasks.length} prénoms déjà présents dans les tâches (${missingFromTasks.join(', ')}) à l'annuaire ? Vous pourrez ensuite compléter leurs noms, Discord et mails.`
+        )
+      ) {
+        return;
+      }
+      try {
+        for (const firstName of missingFromTasks) {
+          const member = {
+            id: `mem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            firstName,
+            lastName: '',
+            discord: '',
+            email: '',
+            git: '',
+          };
+          await Storage.createMember(member, state.role);
+          state.members.push(member);
+        }
+        renderAll();
+        showToast(`${missingFromTasks.length} membre(s) pré-rempli(s)`, 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  }
+}
+
+function openMemberModal(memberId = null) {
+  const isNew = !memberId;
+  const m = isNew
+    ? { id: '', firstName: '', lastName: '', discord: '', email: '', git: '' }
+    : state.members.find((x) => x.id === memberId);
+  if (!m) return;
+
+  $('#modal-member-title').textContent = isNew
+    ? 'Ajouter un membre à l\'annuaire'
+    : `Modifier ${m.firstName}${m.lastName ? ' ' + m.lastName : ''}`;
+  $('#member-id').value = m.id;
+  $('#member-first-name').value = m.firstName;
+  $('#member-last-name').value = m.lastName;
+  $('#member-discord').value = m.discord;
+  $('#member-email').value = m.email;
+  $('#member-git').value = m.git;
+  $('#btn-delete-member').classList.toggle('hidden', isNew);
+
+  openModal('modal-member');
+  setTimeout(() => $('#member-first-name').focus(), 40);
+}
+
+function exportMembersCsv() {
+  const headers = ['Prénom', 'Nom', 'Discord', 'Mail étudiant', 'Git', 'Statut présence'];
+  const esc = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
+  const rows = state.members.map((m) =>
+    [
+      m.firstName,
+      m.lastName,
+      m.discord,
+      m.email,
+      m.git,
+      MEMBER_STATUS_META[getMemberStatus(m.firstName)]?.label || 'Actif',
+    ]
+      .map(esc)
+      .join(';')
+  );
+  const csv = '\uFEFF' + [headers.map(esc).join(';'), ...rows].join('\r\n');
+  downloadFile('7robot-annuaire-membres.csv', csv, 'text/csv;charset=utf-8');
+  showToast('Annuaire CSV téléchargé', 'success');
+}
+
 // ==================== RENDERING: QUICK ADD VIEW (BUREAU) ====================
 function renderQuickAddView() {
   const container = $('#view-container');
@@ -1777,6 +1973,7 @@ function renderAll() {
     effRole === 'membre' &&
     (state.activeView === 'table' ||
       state.activeView === 'referents' ||
+      state.activeView === 'directory' ||
       state.activeView === 'add')
   ) {
     state.activeView = 'kanban';
@@ -1809,6 +2006,8 @@ function renderAll() {
     renderDoneArchiveView(doneTasks);
   } else if (state.activeView === 'add') {
     renderQuickAddView();
+  } else if (state.activeView === 'directory') {
+    renderDirectoryView();
   } else if (state.activeView === 'table') {
     renderTableView(activeTasks);
   } else if (state.activeView === 'kanban') {
@@ -2202,6 +2401,7 @@ function bindEvents() {
     state.previewAsMember = false;
     state.tasks = [];
     state.events = [];
+    state.members = [];
     renderAll();
     showToast('Déconnecté', 'info');
   });
@@ -2297,6 +2497,12 @@ function bindEvents() {
     if (eventTrigger) {
       e.stopPropagation();
       openEventModal(eventTrigger.dataset.openEvent);
+      return;
+    }
+    const memberBtn = e.target.closest('[data-open-member]');
+    if (memberBtn) {
+      e.stopPropagation();
+      openMemberModal(memberBtn.dataset.openMember);
       return;
     }
     const personBtn = e.target.closest('[data-select-person]');
@@ -2518,6 +2724,52 @@ function bindEvents() {
     }
   });
 
+  // Member directory form save/delete (Bureau)
+  $('#form-member').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = $('#member-id').value;
+    const isNew = !id;
+    const payload = {
+      id: isNew ? `mem-${Date.now()}` : id,
+      firstName: $('#member-first-name').value.trim(),
+      lastName: $('#member-last-name').value.trim(),
+      discord: $('#member-discord').value.trim(),
+      email: $('#member-email').value.trim(),
+      git: $('#member-git').value.trim(),
+    };
+    try {
+      if (isNew) {
+        await Storage.createMember(payload, state.role);
+        state.members.push(payload);
+        showToast(`${payload.firstName} ajouté à l'annuaire`, 'success');
+      } else {
+        await Storage.updateMember(id, payload, state.role);
+        const idx = state.members.findIndex((m) => m.id === id);
+        if (idx !== -1) state.members[idx] = payload;
+        showToast(`Fiche de ${payload.firstName} mise à jour`, 'success');
+      }
+      closeModal('modal-member');
+      renderAll();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  $('#btn-delete-member').addEventListener('click', async () => {
+    const id = $('#member-id').value;
+    if (!id) return;
+    if (!confirm("Supprimer ce membre de l'annuaire ?")) return;
+    try {
+      await Storage.deleteMember(id, state.role);
+      state.members = state.members.filter((m) => m.id !== id);
+      closeModal('modal-member');
+      renderAll();
+      showToast("Membre supprimé de l'annuaire", 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
   // Edit CDFR date (Bureau)
   $('#btn-edit-cdfr-date').addEventListener('click', () => {
     $('#input-cdfr-date').value = state.settings.competitionDate || '';
@@ -2574,14 +2826,16 @@ function bindEvents() {
 
 // ==================== BOOTSTRAP ====================
 async function loadProtectedData() {
-  const [settings, tasks, events] = await Promise.all([
+  const [settings, tasks, events, members] = await Promise.all([
     Storage.loadSettings(),
     Storage.loadTasks(),
     Storage.loadEvents(),
+    Storage.loadMembers(state.role),
   ]);
   state.settings = settings;
   state.tasks = tasks;
   state.events = events;
+  state.members = members;
 }
 
 async function init() {

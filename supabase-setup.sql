@@ -144,3 +144,24 @@ create policy "Bureau: accès complet événements"
   on public.cdfr_events for all
   using ((auth.jwt() ->> 'email') = 'bureau@7robot.fr')
   with check ((auth.jwt() ->> 'email') = 'bureau@7robot.fr');
+
+-- ==================== ANNUAIRE DES MEMBRES (BUREAU UNIQUEMENT) ====================
+create table if not exists public.cdfr_members (
+  id text primary key,
+  first_name text not null,
+  last_name text not null default '',
+  discord text not null default '',
+  email text not null default '',
+  git text not null default '',
+  created_at timestamptz not null default now()
+);
+
+grant select, insert, update, delete on public.cdfr_members to authenticated;
+alter table public.cdfr_members enable row level security;
+
+drop policy if exists "Bureau: accès complet annuaire" on public.cdfr_members;
+
+create policy "Bureau: accès complet annuaire"
+  on public.cdfr_members for all
+  using ((auth.jwt() ->> 'email') = 'bureau@7robot.fr')
+  with check ((auth.jwt() ->> 'email') = 'bureau@7robot.fr');

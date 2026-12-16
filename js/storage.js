@@ -81,6 +81,28 @@ function toDbEvent(ev) {
   };
 }
 
+function normalizeMemberFromDb(row) {
+  return {
+    id: row.id,
+    firstName: row.first_name || '',
+    lastName: row.last_name || '',
+    discord: row.discord || '',
+    email: row.email || '',
+    git: row.git || '',
+  };
+}
+
+function toDbMember(m) {
+  return {
+    id: m.id,
+    first_name: m.firstName,
+    last_name: m.lastName || '',
+    discord: m.discord || '',
+    email: m.email || '',
+    git: m.git || '',
+  };
+}
+
 export const Storage = {
   isCloudMode() {
     return isSupabaseEnabled;
@@ -293,6 +315,51 @@ export const Storage = {
     }
     const sb = await getSupabase();
     const { error } = await sb.from('cdfr_events').delete().eq('id', eventId);
+    if (error) throw error;
+  },
+
+  async loadMembers(role) {
+    if (!isSupabaseEnabled || role !== 'bureau') return [];
+    const sb = await getSupabase();
+    const { data, error } = await sb
+      .from('cdfr_members')
+      .select('*')
+      .order('first_name', { ascending: true });
+    if (error) {
+      console.warn('cdfr_members non disponible:', error.message);
+      return [];
+    }
+    return (data || []).map(normalizeMemberFromDb);
+  },
+
+  async createMember(member, role) {
+    if (role !== 'bureau') {
+      throw new Error("Seul le Bureau peut modifier l'annuaire.");
+    }
+    const sb = await getSupabase();
+    const { error } = await sb.from('cdfr_members').insert(toDbMember(member));
+    if (error) throw error;
+    return member;
+  },
+
+  async updateMember(memberId, member, role) {
+    if (role !== 'bureau') {
+      throw new Error("Seul le Bureau peut modifier l'annuaire.");
+    }
+    const sb = await getSupabase();
+    const { error } = await sb
+      .from('cdfr_members')
+      .update(toDbMember({ ...member, id: memberId }))
+      .eq('id', memberId);
+    if (error) throw error;
+  },
+
+  async deleteMember(memberId, role) {
+    if (role !== 'bureau') {
+      throw new Error("Seul le Bureau peut supprimer un membre de l'annuaire.");
+    }
+    const sb = await getSupabase();
+    const { error } = await sb.from('cdfr_members').delete().eq('id', memberId);
     if (error) throw error;
   },
 };
