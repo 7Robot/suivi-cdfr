@@ -89,6 +89,7 @@ function normalizeMemberFromDb(row) {
     discord: row.discord || '',
     email: row.email || '',
     git: row.git || '',
+    mailReminders: row.mail_reminders !== false,
   };
 }
 
@@ -100,6 +101,7 @@ function toDbMember(m) {
     discord: m.discord || '',
     email: m.email || '',
     git: m.git || '',
+    mail_reminders: m.mailReminders !== false,
   };
 }
 
@@ -361,5 +363,27 @@ export const Storage = {
     const sb = await getSupabase();
     const { error } = await sb.from('cdfr_members').delete().eq('id', memberId);
     if (error) throw error;
+  },
+
+  async sendTestEmail(member, role) {
+    if (role !== 'bureau') {
+      throw new Error('Seul le Bureau peut envoyer un mail de test.');
+    }
+    if (!member.email) {
+      throw new Error(`Aucune adresse mail renseignée pour ${member.firstName}.`);
+    }
+    const sb = await getSupabase();
+    const { data, error } = await sb.functions.invoke('send-deadline-mail', {
+      body: { mode: 'test', memberId: member.id },
+    });
+    if (error) {
+      throw new Error(
+        `Envoi impossible : vérifiez que la fonction Supabase "send-deadline-mail" est déployée (${error.message}).`
+      );
+    }
+    if (data?.error) {
+      throw new Error(data.error);
+    }
+    return data;
   },
 };

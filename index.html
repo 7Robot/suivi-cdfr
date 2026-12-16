@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=20261216g" />
+  <link rel="stylesheet" href="css/styles.css?v=20261216h" />
 </head>
 <body>
   <!-- ==================== ÉCRAN DE CONNEXION OBLIGATOIRE ==================== -->
@@ -491,6 +491,11 @@
           <input type="text" id="member-git" placeholder="Ex: valentinlillie ou https://github.com/..." />
         </div>
 
+        <label class="checkbox-inline">
+          <input type="checkbox" id="member-mail-reminders" checked />
+          <span>🔔 Recevoir les rappels automatiques de deadline (J-14, J-7, J-3, J-1)</span>
+        </label>
+
         <div class="modal-footer modal-footer-between">
           <button type="button" class="btn btn-danger hidden" id="btn-delete-member">🗑️ Supprimer</button>
           <div class="modal-footer-right">
@@ -511,6 +516,6 @@
   <!-- Toast notifications -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="js/app.js?v=20261216g"></script>
+  <script type="module" src="js/app.js?v=20261216h"></script>
 </body>
 </html>

@@ -153,6 +153,7 @@ create table if not exists public.cdfr_members (
   discord text not null default '',
   email text not null default '',
   git text not null default '',
+  mail_reminders boolean not null default true,
   created_at timestamptz not null default now()
 );
 

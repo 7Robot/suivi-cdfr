@@ -1845,6 +1845,37 @@ html, body {
   font-size: 0.8rem;
 }
 
+.reminder-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.22rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.reminder-toggle-btn.is-on {
+  background: var(--green-soft);
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 40%, transparent);
+}
+
+.reminder-toggle-btn.is-off {
+  background: var(--bg-input);
+  color: var(--text-soft);
+}
+
+.directory-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
 /* ==================== EMPTY STATE ==================== */
 .empty-state {
   text-align: center;

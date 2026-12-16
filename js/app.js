@@ -1619,6 +1619,12 @@ function renderDirectoryView() {
         ? `<span class="directory-mono">${escapeHtml(m.discord)}</span>`
         : '<span style="opacity:0.4">—</span>';
 
+      const remindersOn = m.mailReminders !== false;
+      const reminderBtn = `<button type="button" class="reminder-toggle-btn ${remindersOn ? 'is-on' : 'is-off'}" data-toggle-member-reminder="${m.id}" title="Cliquer pour activer / désactiver les rappels automatiques de deadline">${remindersOn ? '🔔 Actifs' : '🔕 Désactivés'}</button>`;
+      const testMailBtn = m.email
+        ? `<button type="button" class="btn btn-ghost btn-sm" data-test-member-mail="${m.id}" title="Envoyer un mail de test à ${escapeHtml(m.email)}">✉️ Tester</button>`
+        : `<button type="button" class="btn btn-ghost btn-sm" disabled title="Ajoutez un mail étudiant pour tester">✉️ Tester</button>`;
+
       return `
         <tr>
           <td><strong>${escapeHtml(m.firstName)}</strong></td>
@@ -1627,9 +1633,13 @@ function renderDirectoryView() {
           <td>${emailHtml}</td>
           <td>${formatGitLink(m.git)}</td>
           <td>${renderMemberStatusControl(m.firstName)}</td>
+          <td>${reminderBtn}</td>
           <td><span class="badge prio-moyenne">${taskCount} active(s)</span></td>
           <td>
-            <button type="button" class="icon-btn" data-open-member="${m.id}" title="Modifier ce membre">✏️</button>
+            <div class="directory-row-actions">
+              ${testMailBtn}
+              <button type="button" class="icon-btn" data-open-member="${m.id}" title="Modifier ce membre">✏️</button>
+            </div>
           </td>
         </tr>
       `;
@@ -1672,8 +1682,9 @@ function renderDirectoryView() {
                 <th>Mail étudiant</th>
                 <th>Git</th>
                 <th>Présence</th>
+                <th>Rappels mail</th>
                 <th>Tâches</th>
-                <th></th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>${rowsHtml}</tbody>
@@ -1706,6 +1717,7 @@ function renderDirectoryView() {
             discord: '',
             email: '',
             git: '',
+            mailReminders: true,
           };
           await Storage.createMember(member, state.role);
           state.members.push(member);
@@ -1722,12 +1734,20 @@ function renderDirectoryView() {
 function openMemberModal(memberId = null) {
   const isNew = !memberId;
   const m = isNew
-    ? { id: '', firstName: '', lastName: '', discord: '', email: '', git: '' }
+    ? {
+        id: '',
+        firstName: '',
+        lastName: '',
+        discord: '',
+        email: '',
+        git: '',
+        mailReminders: true,
+      }
     : state.members.find((x) => x.id === memberId);
   if (!m) return;
 
   $('#modal-member-title').textContent = isNew
-    ? 'Ajouter un membre à l\'annuaire'
+    ? "Ajouter un membre à l'annuaire"
     : `Modifier ${m.firstName}${m.lastName ? ' ' + m.lastName : ''}`;
   $('#member-id').value = m.id;
   $('#member-first-name').value = m.firstName;
@@ -1735,6 +1755,7 @@ function openMemberModal(memberId = null) {
   $('#member-discord').value = m.discord;
   $('#member-email').value = m.email;
   $('#member-git').value = m.git;
+  $('#member-mail-reminders').checked = m.mailReminders !== false;
   $('#btn-delete-member').classList.toggle('hidden', isNew);
 
   openModal('modal-member');
@@ -2499,6 +2520,49 @@ function bindEvents() {
       openEventModal(eventTrigger.dataset.openEvent);
       return;
     }
+    const toggleRemBtn = e.target.closest('[data-toggle-member-reminder]');
+    if (toggleRemBtn) {
+      e.stopPropagation();
+      const id = toggleRemBtn.dataset.toggleMemberReminder;
+      const m = state.members.find((x) => x.id === id);
+      if (m) {
+        const updated = { ...m, mailReminders: !(m.mailReminders !== false) };
+        Storage.updateMember(id, updated, state.role)
+          .then(() => {
+            m.mailReminders = updated.mailReminders;
+            renderAll();
+            showToast(
+              `Rappels mail ${updated.mailReminders ? 'activés' : 'désactivés'} pour ${m.firstName}`,
+              'info'
+            );
+          })
+          .catch((err) => showToast(err.message, 'error'));
+      }
+      return;
+    }
+    const testMailBtn = e.target.closest('[data-test-member-mail]');
+    if (testMailBtn) {
+      e.stopPropagation();
+      const id = testMailBtn.dataset.testMemberMail;
+      const m = state.members.find((x) => x.id === id);
+      if (m) {
+        testMailBtn.disabled = true;
+        const prevText = testMailBtn.textContent;
+        testMailBtn.textContent = 'Envoi...';
+        Storage.sendTestEmail(m, state.role)
+          .then(() => {
+            showToast(`Mail de test envoyé à ${m.email} !`, 'success');
+          })
+          .catch((err) => {
+            showToast(err.message, 'error');
+          })
+          .finally(() => {
+            testMailBtn.disabled = false;
+            testMailBtn.textContent = prevText;
+          });
+      }
+      return;
+    }
     const memberBtn = e.target.closest('[data-open-member]');
     if (memberBtn) {
       e.stopPropagation();
@@ -2736,6 +2800,7 @@ function bindEvents() {
       discord: $('#member-discord').value.trim(),
       email: $('#member-email').value.trim(),
       git: $('#member-git').value.trim(),
+      mailReminders: $('#member-mail-reminders').checked,
     };
     try {
       if (isNew) {

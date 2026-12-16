@@ -1,0 +1,27 @@
+name: Rappels automatiques deadlines CDFR
+
+on:
+  schedule:
+    # Tous les matins à 07h00 UTC (08h00 heure d'hiver / 09h00 heure d'été à Paris)
+    - cron: '0 7 * * *'
+  workflow_dispatch:
+
+jobs:
+  send-reminders:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Envoyer les rappels J-14 / J-7 / J-3 / J-1
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          SENDER_EMAIL: ${{ secrets.SENDER_EMAIL }}
+        run: node scripts/send-reminders.mjs
