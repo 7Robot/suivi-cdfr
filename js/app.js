@@ -488,7 +488,6 @@ function getFilteredTasks(includeDone = false) {
     if (!includeDone && t.status === 'Terminé') return false;
     if (state.filters.theme && t.theme !== state.filters.theme) return false;
     if (state.filters.status && t.status !== state.filters.status) return false;
-    if (state.filters.priority && t.priority !== state.filters.priority) return false;
     if (state.filters.person) {
       const matchMode =
         state.activeView === 'referents' ? 'referent' : 'responsible';
@@ -774,7 +773,6 @@ function renderTableView(tasks) {
             <td>${renderPersonChips(t.responsibles)}</td>
             <td>${escapeHtml(t.referent2A) || '<span style="opacity:0.4">—</span>'}</td>
             <td>${renderDeadlineCell(t)}</td>
-            <td><span class="badge ${getPriorityClass(t.priority)}">${escapeHtml(t.priority)}</span></td>
             <td>${renderStatusCell(t)}</td>
             <td class="remarks-cell">
               ${
@@ -816,7 +814,6 @@ function renderTableView(tasks) {
                   <th>Responsable(s)</th>
                   <th>Référent 2A</th>
                   <th>Date limite</th>
-                  <th>Priorité</th>
                   <th>Statut</th>
                   <th>Remarques</th>
                   <th></th>
@@ -861,7 +858,6 @@ function renderKanbanView(tasks) {
           <article class="kanban-card" data-open-task="${t.id}" data-task-id="${t.id}" data-drag-task="${t.id}" draggable="${canDrag}">
             <div class="kanban-card-top">
               <span class="badge ${getThemeClass(t.theme)}">${escapeHtml(t.theme)}</span>
-              <span class="badge ${getPriorityClass(t.priority)}">${escapeHtml(t.priority)}</span>
             </div>
             <div class="kanban-card-title-row">
               <h3 class="kanban-card-title">${escapeHtml(t.title)}</h3>
@@ -981,7 +977,6 @@ function renderDeadlinesView(tasks) {
             </div>
             <div class="deadline-card-meta">
               <span class="kanban-card-person">👤 ${escapeHtml(t.responsibles || 'Non assigné')}</span>
-              <span class="badge ${getPriorityClass(t.priority)}">${escapeHtml(t.priority)}</span>
             </div>
           </article>
         `;
@@ -1554,7 +1549,6 @@ function renderDoneArchiveView(doneTasks) {
             </div>
             <div class="deadline-card-meta">
               <span class="kanban-card-person">👤 ${escapeHtml(t.responsibles || 'Non assigné')}</span>
-              <span class="badge ${getPriorityClass(t.priority)}">${escapeHtml(t.priority)}</span>
             </div>
             ${t.remarks ? `<div class="kanban-card-remark">💬 ${escapeHtml(t.remarks)}</div>` : ''}
           </article>
@@ -1872,19 +1866,10 @@ function renderQuickAddView() {
           <input type="text" id="qa-deliverable" placeholder="Ex: Prototype fonctionnel testé sur table" />
         </div>
 
-        <div class="form-grid-3">
+        <div class="form-grid-2">
           <div class="form-group">
             <label for="qa-deadline">Date limite</label>
             <input type="date" id="qa-deadline" />
-          </div>
-          <div class="form-group">
-            <label for="qa-priority">Priorité</label>
-            <select id="qa-priority">
-              <option value="Basse">Basse</option>
-              <option value="Moyenne" selected>Moyenne</option>
-              <option value="Haute">Haute</option>
-              <option value="Urgente">Urgente</option>
-            </select>
           </div>
           <div class="form-group">
             <label for="qa-status">Statut initial</label>
@@ -1957,7 +1942,7 @@ function renderQuickAddView() {
       referent2A: qaRefPicker.getValue(),
       deliverable: $('#qa-deliverable').value.trim(),
       deadline: $('#qa-deadline').value,
-      priority: $('#qa-priority').value,
+      priority: 'Moyenne',
       status: $('#qa-status').value,
       remarks: $('#qa-remarks').value.trim(),
     };
@@ -2144,7 +2129,6 @@ function openTaskModal(taskId = null, prefillDeadline = '') {
   $('#task-referent').value = task.referent2A;
   $('#task-deliverable').value = task.deliverable;
   $('#task-deadline').value = task.deadline || '';
-  $('#task-priority').value = task.priority;
   $('#task-status').value = task.status;
   $('#task-remarks').value = task.remarks;
 
@@ -2181,7 +2165,6 @@ function openTaskModal(taskId = null, prefillDeadline = '') {
     '#task-title',
     '#task-deliverable',
     '#task-deadline',
-    '#task-priority',
   ].forEach((sel) => {
     $(sel).disabled = !isBureau;
   });
@@ -2271,7 +2254,7 @@ function openDayModal(isoDate) {
                       <div class="day-modal-item-title">${escapeHtml(t.title)}</div>
                       <div class="day-modal-item-meta">
                         <span class="kanban-card-person">👤 ${escapeHtml(t.responsibles || 'Non assigné')}</span>
-                        <span>${pole.icon} ${escapeHtml(pole.shortLabel)} · <span class="badge ${getPriorityClass(t.priority)}">${escapeHtml(t.priority)}</span></span>
+                        <span>${pole.icon} ${escapeHtml(pole.shortLabel)}</span>
                       </div>
                       ${t.remarks ? `<div class="kanban-card-remark" style="margin-top:0.2rem;">💬 ${escapeHtml(t.remarks)}</div>` : ''}
                     </button>
@@ -2401,7 +2384,6 @@ function exportCsv() {
     'Référent 2A',
     'Objectif / Livrable',
     'Date limite',
-    'Priorité',
     'Statut',
     'Remarques',
   ];
@@ -2415,7 +2397,6 @@ function exportCsv() {
       t.referent2A,
       t.deliverable,
       t.deadline,
-      t.priority,
       t.status,
       t.remarks,
     ]
@@ -2649,10 +2630,6 @@ function bindEvents() {
     state.filters.status = e.target.value;
     renderAll();
   });
-  $('#filter-priority').addEventListener('change', (e) => {
-    state.filters.priority = e.target.value;
-    renderAll();
-  });
   $('#filter-person').addEventListener('change', (e) => {
     state.filters.person = e.target.value;
     renderAll();
@@ -2662,13 +2639,11 @@ function bindEvents() {
       search: '',
       theme: '',
       status: '',
-      priority: '',
       person: '',
     };
     $('#filter-search').value = '';
     $('#filter-theme').value = '';
     $('#filter-status').value = '';
-    $('#filter-priority').value = '';
     $('#filter-person').value = '';
     renderAll();
   });
@@ -2859,7 +2834,7 @@ function bindEvents() {
           referent2A: referentVal,
           deliverable: $('#task-deliverable').value.trim(),
           deadline: $('#task-deadline').value,
-          priority: $('#task-priority').value,
+          priority: 'Moyenne',
           status: $('#task-status').value,
           remarks: $('#task-remarks').value.trim(),
         };
@@ -2877,7 +2852,6 @@ function bindEvents() {
                 referent2A: referentVal,
                 deliverable: $('#task-deliverable').value.trim(),
                 deadline: $('#task-deadline').value,
-                priority: $('#task-priority').value,
                 status: $('#task-status').value,
                 remarks: $('#task-remarks').value.trim(),
               }
