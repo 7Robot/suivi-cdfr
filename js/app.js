@@ -3089,8 +3089,46 @@ async function loadProtectedData() {
   state.members = members;
 }
 
+// ==================== PWA INSTALLATION ====================
+let deferredInstallPrompt = null;
+
+function initPwa() {
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {
+      // ignore en environnement non supporté
+    });
+  }
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    const btn = $('#btn-install-pwa');
+    if (btn) btn.classList.remove('hidden');
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    const btn = $('#btn-install-pwa');
+    if (btn) btn.classList.add('hidden');
+    showToast('Appli 7robot installée sur votre appareil !', 'success');
+  });
+
+  const installBtn = $('#btn-install-pwa');
+  if (installBtn) {
+    installBtn.addEventListener('click', async () => {
+      $('#role-menu')?.classList.add('hidden');
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      await deferredInstallPrompt.userChoice;
+      deferredInstallPrompt = null;
+      installBtn.classList.add('hidden');
+    });
+  }
+}
+
 async function init() {
   initTheme();
+  initPwa();
   $('#season-badge').textContent = `CDFR ${APP_CONFIG.season}`;
   bindEvents();
 
