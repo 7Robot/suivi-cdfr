@@ -509,6 +509,12 @@ function getFilteredTasks(includeDone = false) {
       if (!hay.includes(q)) return false;
     }
     return true;
+  })
+  .sort((a, b) => {
+    const da = a.deadline || '9999-12-31';
+    const db = b.deadline || '9999-12-31';
+    if (da !== db) return da.localeCompare(db);
+    return (a.title || '').localeCompare(b.title || '', 'fr');
   });
 }
 
