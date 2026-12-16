@@ -235,7 +235,9 @@ function getFilteredTasks() {
     if (state.filters.status && t.status !== state.filters.status) return false;
     if (state.filters.priority && t.priority !== state.filters.priority) return false;
     if (state.filters.person) {
-      if (!taskMatchesPerson(t, state.filters.person, state.filters.personRole)) {
+      const matchMode =
+        state.activeView === 'referents' ? 'referent' : 'responsible';
+      if (!taskMatchesPerson(t, state.filters.person, matchMode)) {
         return false;
       }
     }
@@ -262,21 +264,30 @@ function populatePersonFilter() {
   const names = new Set();
 
   state.tasks.forEach((t) => {
-    extractNames(t.responsibles).forEach((name) => names.add(name));
-    extractNames(t.referent2A).forEach((name) => names.add(name));
+    if (state.activeView === 'referents') {
+      extractNames(t.referent2A).forEach((name) => names.add(name));
+    } else {
+      extractNames(t.responsibles).forEach((name) => names.add(name));
+    }
   });
 
   const sorted = Array.from(names).sort((a, b) => a.localeCompare(b, 'fr'));
-  select.innerHTML = '<option value="">Tous les membres</option>';
+  select.innerHTML =
+    state.activeView === 'referents'
+      ? '<option value="">Tous les référents</option>'
+      : '<option value="">Tous les membres</option>';
   sorted.forEach((name) => {
     const opt = document.createElement('option');
     opt.value = name;
     opt.textContent = name;
     select.appendChild(opt);
   });
-  if (sorted.includes(current)) select.value = current;
-
-  $('#filter-person-role').classList.toggle('hidden', !state.filters.person);
+  if (sorted.includes(current)) {
+    select.value = current;
+  } else if (state.filters.person) {
+    state.filters.person = '';
+    select.value = '';
+  }
 }
 
 function renderPersonBanner(filteredTasks) {
@@ -287,14 +298,10 @@ function renderPersonBanner(filteredTasks) {
     return;
   }
 
-  const respCount = filteredTasks.filter((t) =>
-    taskMatchesPerson(t, person, 'responsible')
-  ).length;
-  const refCount = filteredTasks.filter((t) =>
-    taskMatchesPerson(t, person, 'referent')
-  ).length;
   const doneCount = filteredTasks.filter((t) => t.status === 'Terminé').length;
+  const inProgressCount = filteredTasks.filter((t) => t.status === 'En cours').length;
   const initials = person.slice(0, 2).toUpperCase();
+  const isRefView = state.activeView === 'referents';
 
   banner.classList.remove('hidden');
   banner.innerHTML = `
@@ -302,11 +309,11 @@ function renderPersonBanner(filteredTasks) {
       <div class="person-avatar">${escapeHtml(initials)}</div>
       <div>
         <div class="person-banner-title">
-          Tâches de ${escapeHtml(person)} (${filteredTasks.length})
+          ${isRefView ? `Tâches encadrées par ${escapeHtml(person)} (Référent 2A)` : `Tâches attitrées de ${escapeHtml(person)}`} (${filteredTasks.length})
           ${renderMemberStatusControl(person)}
         </div>
         <div class="person-banner-sub">
-          Responsable sur <strong>${respCount}</strong> · Référent 2A sur <strong>${refCount}</strong> · Terminées : <strong>${doneCount}/${filteredTasks.length}</strong>
+          En cours : <strong>${inProgressCount}</strong> · Terminées : <strong>${doneCount}/${filteredTasks.length}</strong>
         </div>
       </div>
     </div>
@@ -322,9 +329,7 @@ function renderPersonBanner(filteredTasks) {
 
   $('#btn-clear-person').addEventListener('click', () => {
     state.filters.person = '';
-    state.filters.personRole = 'all';
     $('#filter-person').value = '';
-    $('#filter-person-role').value = 'all';
     renderAll();
   });
 }
@@ -501,7 +506,7 @@ function renderTableView(tasks) {
               ${t.deliverable ? `<span class="task-deliverable-sub">🎯 ${escapeHtml(t.deliverable)}</span>` : ''}
             </td>
             <td>${renderPersonChips(t.responsibles)}</td>
-            <td>${renderPersonChips(t.referent2A)}</td>
+            <td>${escapeHtml(t.referent2A) || '<span style="opacity:0.4">—</span>'}</td>
             <td>${renderDeadlineCell(t)}</td>
             <td><span class="badge ${getPriorityClass(t.priority)}">${escapeHtml(t.priority)}</span></td>
             <td>${renderStatusCell(t)}</td>
@@ -703,7 +708,7 @@ function renderDeadlinesView(tasks) {
               <span class="badge ${getStatusClass(t.status)}">${escapeHtml(t.status)}</span>
             </div>
             <div class="deadline-card-meta">
-              <span>👤 ${escapeHtml(t.responsibles || 'Non assigné')}</span>
+              <span>👤 ${escapeHtml(t.responsibles || 'Non assigné')}${t.referent2A ? ` · 🎓 Réf. : ${escapeHtml(t.referent2A)}` : ''}</span>
               <span class="badge ${getPriorityClass(t.priority)}">${escapeHtml(t.priority)}</span>
             </div>
           </article>
@@ -1004,12 +1009,10 @@ function renderPeopleView(tasks) {
 
   tasks.forEach((t) => {
     const resps = extractNames(t.responsibles);
-    const refs = extractNames(t.referent2A);
-    if (resps.length === 0 && refs.length === 0) {
+    if (resps.length === 0) {
       addEntry('Non assigné', t, 'À attribuer');
     } else {
       resps.forEach((n) => addEntry(n, t, 'Responsable'));
-      refs.forEach((n) => addEntry(n, t, 'Réf. 2A'));
     }
   });
 
@@ -1045,9 +1048,11 @@ function renderPeopleView(tasks) {
           : '';
 
       const tasksHtml = items
-        .map(({ task, roles }) => {
+        .map(({ task }) => {
           const pole = getPoleInfo(task.pole);
-          const roleLabel = roles.join(' · ');
+          const refInfo = task.referent2A
+            ? ` · 🎓 Réf. 2A : ${escapeHtml(task.referent2A)}`
+            : '';
           const dl = task.deadline
             ? `<span class="deadline-badge ${getDeadlineClass(task)}">📅 ${formatDateFr(task.deadline)}</span>`
             : '';
@@ -1059,7 +1064,7 @@ function renderPeopleView(tasks) {
               </div>
               <div class="person-task-title">${escapeHtml(task.title)}</div>
               <div class="person-task-meta">
-                <span>${pole.icon} ${escapeHtml(pole.shortLabel)} · ${escapeHtml(roleLabel)}</span>
+                <span>${pole.icon} ${escapeHtml(pole.shortLabel)}${refInfo}</span>
                 ${dl}
               </div>
             </div>
@@ -1096,6 +1101,92 @@ function renderPeopleView(tasks) {
   container.innerHTML = `<div class="people-grid">${cardsHtml}</div>`;
 }
 
+// ==================== RENDERING: REFERENTS VIEW (BUREAU ONLY) ====================
+function renderReferentsView(tasks) {
+  const container = $('#view-container');
+  const byRef = new Map();
+
+  tasks.forEach((t) => {
+    const refs = extractNames(t.referent2A);
+    if (refs.length === 0) {
+      if (!byRef.has('Sans référent 2A')) byRef.set('Sans référent 2A', []);
+      byRef.get('Sans référent 2A').push(t);
+    } else {
+      refs.forEach((n) => {
+        if (!byRef.has(n)) byRef.set(n, []);
+        if (!byRef.get(n).some((existing) => existing.id === t.id)) {
+          byRef.get(n).push(t);
+        }
+      });
+    }
+  });
+
+  let entries = Array.from(byRef.entries());
+  if (state.filters.person) {
+    entries = entries.filter(
+      ([name]) => name.toLowerCase() === state.filters.person.toLowerCase()
+    );
+  }
+
+  entries.sort((a, b) => {
+    if (a[0] === 'Sans référent 2A') return 1;
+    if (b[0] === 'Sans référent 2A') return -1;
+    return b[1].length - a[1].length || a[0].localeCompare(b[0], 'fr');
+  });
+
+  if (entries.length === 0) {
+    container.innerHTML = `<div class="empty-state">Aucune tâche trouvée pour ces filtres.</div>`;
+    return;
+  }
+
+  const cardsHtml = entries
+    .map(([name, refTasks]) => {
+      const done = refTasks.filter((t) => t.status === 'Terminé').length;
+      const inProgress = refTasks.filter((t) => t.status === 'En cours').length;
+      const initials = name === 'Sans référent 2A' ? '🎓' : name.slice(0, 2).toUpperCase();
+
+      const tasksHtml = refTasks
+        .map((task) => {
+          const pole = getPoleInfo(task.pole);
+          const dl = task.deadline
+            ? `<span class="deadline-badge ${getDeadlineClass(task)}">📅 ${formatDateFr(task.deadline)}</span>`
+            : '';
+          return `
+            <div class="person-task-row" data-open-task="${task.id}">
+              <div class="person-task-top">
+                <span class="badge ${getThemeClass(task.theme)}">${escapeHtml(task.theme)}</span>
+                <span class="badge ${getStatusClass(task.status)}">${escapeHtml(task.status)}</span>
+              </div>
+              <div class="person-task-title">${escapeHtml(task.title)}</div>
+              <div class="person-task-meta">
+                <span>${pole.icon} ${escapeHtml(pole.shortLabel)} · 👤 ${escapeHtml(task.responsibles || 'Non assigné')}</span>
+                ${dl}
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+
+      return `
+        <article class="person-card">
+          <div class="person-card-header">
+            <div class="person-card-identity">
+              <div class="person-avatar">${escapeHtml(initials)}</div>
+              <div>
+                <h3 class="person-card-name">🎓 ${escapeHtml(name)}</h3>
+                <div class="person-card-stats">${refTasks.length} tâche(s) encadrée(s) · ${inProgress} en cours · ${done} terminée(s)</div>
+              </div>
+            </div>
+          </div>
+          <div class="person-card-tasks">${tasksHtml}</div>
+        </article>
+      `;
+    })
+    .join('');
+
+  container.innerHTML = `<div class="people-grid">${cardsHtml}</div>`;
+}
+
 // ==================== MASTER RENDER ====================
 function renderAll() {
   if (state.role !== 'bureau' && state.activePole === 'bureau') {
@@ -1107,7 +1198,10 @@ function renderAll() {
     });
   }
 
-  if (state.role === 'membre' && state.activeView === 'table') {
+  if (
+    state.role === 'membre' &&
+    (state.activeView === 'table' || state.activeView === 'referents')
+  ) {
     state.activeView = 'kanban';
   }
   $$('.view-btn').forEach((b) => {
@@ -1129,6 +1223,7 @@ function renderAll() {
   else if (state.activeView === 'kanban') renderKanbanView(filtered);
   else if (state.activeView === 'deadlines') renderDeadlinesView(filtered);
   else if (state.activeView === 'calendar') renderCalendarView(filtered);
+  else if (state.activeView === 'referents') renderReferentsView(filtered);
   else renderPeopleView(filtered);
 
   $('#last-updated').textContent = `Mis à jour à ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
@@ -1515,14 +1610,6 @@ function bindEvents() {
   });
   $('#filter-person').addEventListener('change', (e) => {
     state.filters.person = e.target.value;
-    if (!state.filters.person) {
-      state.filters.personRole = 'all';
-      $('#filter-person-role').value = 'all';
-    }
-    renderAll();
-  });
-  $('#filter-person-role').addEventListener('change', (e) => {
-    state.filters.personRole = e.target.value;
     renderAll();
   });
   $('#btn-reset-filters').addEventListener('click', () => {
@@ -1532,14 +1619,12 @@ function bindEvents() {
       status: '',
       priority: '',
       person: '',
-      personRole: 'all',
     };
     $('#filter-search').value = '';
     $('#filter-theme').value = '';
     $('#filter-status').value = '';
     $('#filter-priority').value = '';
     $('#filter-person').value = '';
-    $('#filter-person-role').value = 'all';
     renderAll();
   });
 

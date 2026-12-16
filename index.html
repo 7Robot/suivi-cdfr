@@ -151,6 +151,7 @@
           <button class="view-btn" data-view="deadlines">📅 Deadlines</button>
           <button class="view-btn" data-view="calendar">📆 Calendrier</button>
           <button class="view-btn" data-view="people">👤 Par membre</button>
+          <button class="view-btn bureau-only hidden" data-view="referents">🎓 Référents</button>
         </div>
 
         <button class="btn btn-primary bureau-only hidden" id="btn-new-task">+ Nouvelle tâche</button>
@@ -160,13 +161,8 @@
     <section class="filters-bar">
       <div class="person-picker">
         <span class="person-picker-label">👤 Membre :</span>
-        <select id="filter-person" aria-label="Choisir une personne pour voir ses tâches">
+        <select id="filter-person" aria-label="Choisir une personne pour voir ses tâches attitrées">
           <option value="">Tous les membres</option>
-        </select>
-        <select id="filter-person-role" class="hidden" aria-label="Rôle de la personne sur les tâches">
-          <option value="all">Responsable + Référent 2A</option>
-          <option value="responsible">Responsable uniquement</option>
-          <option value="referent">Référent 2A uniquement</option>
         </select>
       </div>
 
