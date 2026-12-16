@@ -623,7 +623,6 @@ function renderRoleUI() {
 
   const effRole = getEffectiveRole();
   const badge = $('#role-badge');
-  const banner = $('#role-banner-text');
   const previewBtn = $('#btn-preview-member');
   const previewBanner = $('#preview-banner');
 
@@ -631,14 +630,10 @@ function renderRoleUI() {
 
   if (effRole === 'bureau') {
     badge.textContent = '🔑 Bureau ▾';
-    banner.innerHTML =
-      'Connecté en tant que <strong>Bureau</strong> : accès complet (modification des <strong>deadlines</strong>, création/suppression de tâches, statuts des membres).';
   } else {
     badge.textContent = state.previewAsMember
       ? '👀 Membre (aperçu) ▾'
       : '🛠️ Membre ▾';
-    banner.innerHTML =
-      'Connecté en tant que <strong>Membre</strong> : vous pouvez mettre à jour les <strong>statuts</strong> et <strong>remarques</strong>. Les <strong>deadlines</strong> restent verrouillées 🔒 pour le Bureau.';
   }
 
   // Option Aperçu Membre dans le menu déroulant (uniquement pour le vrai Bureau)
@@ -656,10 +651,6 @@ function renderRoleUI() {
   $$('.bureau-only').forEach((el) => {
     el.classList.toggle('hidden', effRole !== 'bureau');
   });
-
-  const syncBadge = $('#sync-badge');
-  syncBadge.textContent = '☁️ Supabase sécurisé';
-  syncBadge.classList.add('online');
 }
 
 function renderCountdown() {
@@ -861,20 +852,25 @@ function renderKanbanView(tasks) {
       .map((t) => {
         const pole = getPoleInfo(t.pole);
         const dlHtml = t.deadline
-          ? `<span class="deadline-badge ${getDeadlineClass(t)}">📅 ${formatDateFr(t.deadline)}</span>`
+          ? `<span class="deadline-badge kanban-card-deadline ${getDeadlineClass(t)}">📅 ${formatDateFr(t.deadline)}</span>`
           : '';
+        const poleSub =
+          state.activePole === 'all'
+            ? `<span class="kanban-card-pole">${pole.icon} ${escapeHtml(pole.shortLabel)}</span>`
+            : '';
         return `
           <article class="kanban-card" data-open-task="${t.id}" data-task-id="${t.id}" data-drag-task="${t.id}" draggable="${canDrag}">
             <div class="kanban-card-top">
               <span class="badge ${getThemeClass(t.theme)}">${escapeHtml(t.theme)}</span>
               <span class="badge ${getPriorityClass(t.priority)}">${escapeHtml(t.priority)}</span>
             </div>
-            <h3 class="kanban-card-title">${escapeHtml(t.title)}</h3>
-            <div class="kanban-card-meta">
-              <span>${pole.icon} ${escapeHtml(pole.shortLabel)}</span>
-              ${t.responsibles ? `<span>👤 ${escapeHtml(t.responsibles)}</span>` : ''}
-              ${t.referent2A ? `<span>🎓 Réf. 2A : ${escapeHtml(t.referent2A)}</span>` : ''}
+            <div class="kanban-card-title-row">
+              <h3 class="kanban-card-title">${escapeHtml(t.title)}</h3>
               ${dlHtml}
+            </div>
+            <div class="kanban-card-footer">
+              <span class="kanban-card-person">👤 ${escapeHtml(t.responsibles || 'Non assigné')}</span>
+              ${poleSub}
             </div>
             ${t.remarks ? `<div class="kanban-card-remark">💬 ${escapeHtml(t.remarks)}</div>` : ''}
           </article>
@@ -985,7 +981,7 @@ function renderDeadlinesView(tasks) {
               <span class="badge ${getStatusClass(t.status)}">${escapeHtml(t.status)}</span>
             </div>
             <div class="deadline-card-meta">
-              <span>👤 ${escapeHtml(t.responsibles || 'Non assigné')}${t.referent2A ? ` · 🎓 Réf. : ${escapeHtml(t.referent2A)}` : ''}</span>
+              <span class="kanban-card-person">👤 ${escapeHtml(t.responsibles || 'Non assigné')}</span>
               <span class="badge ${getPriorityClass(t.priority)}">${escapeHtml(t.priority)}</span>
             </div>
           </article>
@@ -1558,7 +1554,7 @@ function renderDoneArchiveView(doneTasks) {
               ${t.deadline ? `<span class="deadline-badge deadline-ok">📅 ${formatDateFr(t.deadline)}</span>` : ''}
             </div>
             <div class="deadline-card-meta">
-              <span>👤 ${escapeHtml(t.responsibles || 'Non assigné')}${t.referent2A ? ` · 🎓 Réf. : ${escapeHtml(t.referent2A)}` : ''}</span>
+              <span class="kanban-card-person">👤 ${escapeHtml(t.responsibles || 'Non assigné')}</span>
               <span class="badge ${getPriorityClass(t.priority)}">${escapeHtml(t.priority)}</span>
             </div>
             ${t.remarks ? `<div class="kanban-card-remark">💬 ${escapeHtml(t.remarks)}</div>` : ''}

@@ -1245,18 +1245,48 @@ html, body {
   flex-wrap: wrap;
 }
 
-.kanban-card-title {
-  font-size: 0.88rem;
-  font-weight: 600;
-  margin: 0 0 0.45rem 0;
+.kanban-card-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.55rem;
 }
 
-.kanban-card-meta {
+.kanban-card-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  margin: 0;
+  line-height: 1.35;
+}
+
+.kanban-card-deadline {
+  flex-shrink: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.2rem 0.55rem;
+}
+
+.kanban-card-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.kanban-card-footer {
   display: flex;
-  flex-direction: column;
-  gap: 0.28rem;
-  font-size: 0.76rem;
-  color: var(--text-muted);
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.kanban-card-pole {
+  font-size: 0.74rem;
+  color: var(--text-soft);
 }
 
 .kanban-card-remark {
