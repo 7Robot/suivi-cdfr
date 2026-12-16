@@ -9,6 +9,7 @@ const isSupabaseEnabled = Boolean(
 );
 
 let supabaseClient = null;
+let realtimeChannel = null;
 
 async function getSupabase() {
   if (!isSupabaseEnabled) return null;
@@ -416,5 +417,34 @@ export const Storage = {
 
   async sendAllRecapEmails(role) {
     return this.invokeMailFunction({ mode: 'recap-all' }, role);
+  },
+
+  async subscribeRealtime(role, onChange) {
+    if (!isSupabaseEnabled || !role) return;
+    const sb = await getSupabase();
+    if (realtimeChannel) {
+      await sb.removeChannel(realtimeChannel);
+      realtimeChannel = null;
+    }
+
+    const tables = ['cdfr_tasks', 'cdfr_events', 'cdfr_settings'];
+    if (role === 'bureau') tables.push('cdfr_members');
+
+    let channel = sb.channel('7robot-cdfr-live');
+    tables.forEach((table) => {
+      channel = channel.on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table },
+        () => onChange(table)
+      );
+    });
+    channel.subscribe();
+    realtimeChannel = channel;
+  },
+
+  async unsubscribeRealtime() {
+    if (!realtimeChannel || !supabaseClient) return;
+    await supabaseClient.removeChannel(realtimeChannel);
+    realtimeChannel = null;
   },
 };

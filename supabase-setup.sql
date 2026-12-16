@@ -166,3 +166,9 @@ create policy "Bureau: accès complet annuaire"
   on public.cdfr_members for all
   using ((auth.jwt() ->> 'email') = 'bureau@7robot.fr')
   with check ((auth.jwt() ->> 'email') = 'bureau@7robot.fr');
+
+-- ==================== TEMPS RÉEL (SUPABASE REALTIME) ====================
+alter publication supabase_realtime add table public.cdfr_tasks;
+alter publication supabase_realtime add table public.cdfr_events;
+alter publication supabase_realtime add table public.cdfr_settings;
+alter publication supabase_realtime add table public.cdfr_members;

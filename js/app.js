@@ -2594,6 +2594,7 @@ function bindEvents() {
       if (state.role === 'membre') state.activeView = 'kanban';
       $('#gate-password').value = '';
       await loadProtectedData();
+      await startRealtimeSync();
       renderAll();
       showToast(
         role === 'bureau'
@@ -2669,6 +2670,7 @@ function bindEvents() {
       if (state.role === 'membre') state.activeView = 'kanban';
       closeModal('modal-auth');
       await loadProtectedData();
+      await startRealtimeSync();
       renderAll();
       showToast(
         role === 'bureau'
@@ -2709,6 +2711,7 @@ function bindEvents() {
 
   $('#btn-logout').addEventListener('click', async () => {
     closeRoleMenu();
+    await Storage.unsubscribeRealtime();
     await Storage.logout();
     state.role = null;
     state.previewAsMember = false;
@@ -3204,7 +3207,28 @@ function bindEvents() {
   });
 }
 
-// ==================== BOOTSTRAP ====================
+// ==================== BOOTSTRAP & REALTIME ====================
+let realtimeDebounceTimer = null;
+
+async function startRealtimeSync() {
+  if (!state.role) return;
+  await Storage.subscribeRealtime(state.role, () => {
+    clearTimeout(realtimeDebounceTimer);
+    realtimeDebounceTimer = setTimeout(async () => {
+      if (!state.role) return;
+      try {
+        await loadProtectedData();
+        // Ne pas écraser le formulaire si le Bureau est en train de créer une tâche
+        if (state.activeView !== 'add') {
+          renderAll();
+        }
+      } catch {
+        // ignore erreur réseau passagère
+      }
+    }, 250);
+  });
+}
+
 async function loadProtectedData() {
   const [settings, tasks, events, members] = await Promise.all([
     Storage.loadSettings(),
@@ -3265,6 +3289,7 @@ async function init() {
     state.role = await Storage.getSessionRole();
     if (state.role) {
       await loadProtectedData();
+      await startRealtimeSync();
     }
     renderAll();
   } catch (err) {
