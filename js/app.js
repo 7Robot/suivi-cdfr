@@ -579,7 +579,7 @@ function renderPersonBanner(filteredTasks) {
     return;
   }
 
-  const doneCount = filteredTasks.filter((t) => t.status === 'Terminé').length;
+  const todoCount = filteredTasks.filter((t) => t.status === 'À commencer').length;
   const inProgressCount = filteredTasks.filter((t) => t.status === 'En cours').length;
   const initials = person.slice(0, 2).toUpperCase();
   const isRefView = state.activeView === 'referents';
@@ -589,7 +589,7 @@ function renderPersonBanner(filteredTasks) {
     ? ` (${filteredTasks.length}) ${renderMemberStatusControl(person)}`
     : '';
   const bureauBannerSub = isBureauView()
-    ? `<div class="person-banner-sub">En cours : <strong>${inProgressCount}</strong> · Terminées : <strong>${doneCount}/${filteredTasks.length}</strong></div>`
+    ? `<div class="person-banner-sub">En cours : <strong>${inProgressCount}</strong> · À commencer : <strong>${todoCount}</strong></div>`
     : '';
 
   banner.innerHTML = `
@@ -789,10 +789,8 @@ function renderTableView(tasks) {
     if (poleTasks.length === 0 && state.activePole === 'all') return;
     renderedCount += poleTasks.length;
 
-    const doneCount = poleTasks.filter((t) => t.status === 'Terminé').length;
-    const pct = poleTasks.length
-      ? Math.round((doneCount / poleTasks.length) * 100)
-      : 0;
+    const inProgressCount = poleTasks.filter((t) => t.status === 'En cours').length;
+    const todoCount = poleTasks.filter((t) => t.status === 'À commencer').length;
 
     const rowsHtml = poleTasks
       .map((t) => {
@@ -842,9 +840,9 @@ function renderTableView(tasks) {
         <div class="pole-section-header">
           <h2 class="pole-section-title">${pole.icon} ${escapeHtml(pole.label)}</h2>
           <div class="pole-section-stats">
-            <span>${poleTasks.length} tâche(s)</span>
+            <span>${poleTasks.length} tâche(s) active(s)</span>
             <span>•</span>
-            <span><strong>${pct}%</strong> terminé (${doneCount}/${poleTasks.length})</span>
+            <span><strong>${inProgressCount}</strong> en cours · <strong>${todoCount}</strong> à commencer</span>
           </div>
         </div>
         ${
@@ -1415,9 +1413,9 @@ function renderPeopleView(tasks) {
 
   const cardsHtml = entries
     .map(([name, items]) => {
-      const done = items.filter((i) => i.task.status === 'Terminé').length;
+      const todo = items.filter((i) => i.task.status === 'À commencer').length;
       const inProgress = items.filter((i) => i.task.status === 'En cours').length;
-      const openTasks = items.length - done;
+      const openTasks = items.length;
       const initials = name === 'Non assigné' ? '?' : name.slice(0, 2).toUpperCase();
       const memberStatus = name === 'Non assigné' ? 'actif' : getMemberStatus(name);
       const alertHtml =
@@ -1460,7 +1458,7 @@ function renderPeopleView(tasks) {
               <div class="person-avatar">${escapeHtml(initials)}</div>
               <div>
                 <h3 class="person-card-name">${escapeHtml(name)}</h3>
-                ${isBureauView() ? `<div class="person-card-stats">${items.length} tâche(s) · ${inProgress} en cours · ${done} terminée(s)</div>` : ''}
+                ${isBureauView() ? `<div class="person-card-stats">${items.length} active(s) · ${inProgress} en cours · ${todo} à commencer</div>` : ''}
               </div>
             </div>
             <div class="person-card-actions">
@@ -1522,7 +1520,7 @@ function renderReferentsView(tasks) {
 
   const cardsHtml = entries
     .map(([name, refTasks]) => {
-      const done = refTasks.filter((t) => t.status === 'Terminé').length;
+      const todo = refTasks.filter((t) => t.status === 'À commencer').length;
       const inProgress = refTasks.filter((t) => t.status === 'En cours').length;
       const initials = name === 'Sans référent 2A' ? '🎓' : name.slice(0, 2).toUpperCase();
 
@@ -1558,7 +1556,7 @@ function renderReferentsView(tasks) {
               <div class="person-avatar">${escapeHtml(initials)}</div>
               <div>
                 <h3 class="person-card-name">🎓 ${escapeHtml(name)}</h3>
-                <div class="person-card-stats">${refTasks.length} tâche(s) encadrée(s) · ${inProgress} en cours · ${done} terminée(s)</div>
+                <div class="person-card-stats">${refTasks.length} encadrée(s) · ${inProgress} en cours · ${todo} à commencer</div>
               </div>
             </div>
           </div>
