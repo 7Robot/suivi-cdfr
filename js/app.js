@@ -825,9 +825,12 @@ function renderTableView(tasks) {
               }
             </td>
             <td>
-              <button class="icon-btn" data-open-task="${t.id}" title="${state.role === 'bureau' ? 'Modifier la tâche' : 'Voir / éditer remarque'}">
-                ${state.role === 'bureau' ? '✏️' : '👁️'}
-              </button>
+              <div class="directory-row-actions">
+                ${isBureauView() ? `<button type="button" class="icon-btn" data-duplicate-task="${t.id}" title="Dupliquer cette tâche">📑</button>` : ''}
+                <button class="icon-btn" data-open-task="${t.id}" title="${isBureauView() ? 'Modifier la tâche' : 'Voir / éditer remarque'}">
+                  ${isBureauView() ? '✏️' : '👁️'}
+                </button>
+              </div>
             </td>
           </tr>
         `;
@@ -2211,6 +2214,29 @@ async function handleToggleDoneTask(taskId) {
   }
 }
 
+async function handleDuplicateTask(taskId, openCopyAfter = false) {
+  if (!isBureauView()) return;
+  const src = state.tasks.find((t) => t.id === taskId);
+  if (!src) return;
+  const copy = {
+    ...src,
+    id: `task-${Date.now()}`,
+    title: `${src.title} (copie)`,
+    status: src.status === 'Terminé' ? 'À commencer' : src.status,
+  };
+  try {
+    await Storage.createTask(copy, state.role);
+    state.tasks.push(copy);
+    renderAll();
+    showToast(`📑 Tâche « ${src.title} » dupliquée`, 'success');
+    if (openCopyAfter) {
+      openTaskModal(copy.id);
+    }
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
 async function handleQuickDeadlineChange(taskId, newDeadline) {
   try {
     await Storage.updateTask(taskId, { deadline: newDeadline }, state.role);
@@ -2336,6 +2362,7 @@ function openTaskModal(taskId = null, prefillDeadline = '') {
   $('#deadline-lock-label').classList.toggle('hidden', isBureau);
   $('#btn-save-task').classList.toggle('hidden', !canEditMemberFields);
   $('#btn-delete-task').classList.toggle('hidden', isNew || !isBureau);
+  $('#btn-duplicate-task').classList.toggle('hidden', isNew || !isBureau);
 
   openModal('modal-task');
 }
@@ -2883,6 +2910,12 @@ function bindEvents() {
   });
 
   viewContainer.addEventListener('click', (e) => {
+    const dupBtn = e.target.closest('[data-duplicate-task]');
+    if (dupBtn) {
+      e.stopPropagation();
+      handleDuplicateTask(dupBtn.dataset.duplicateTask, true);
+      return;
+    }
     const toggleDoneBtn = e.target.closest('[data-toggle-done]');
     if (toggleDoneBtn) {
       e.stopPropagation();
@@ -3113,6 +3146,14 @@ function bindEvents() {
     } catch (err) {
       showToast(err.message, 'error');
     }
+  });
+
+  // Duplicate task (Bureau)
+  $('#btn-duplicate-task').addEventListener('click', async () => {
+    const id = $('#task-id').value;
+    if (!id) return;
+    closeModal('modal-task');
+    await handleDuplicateTask(id, true);
   });
 
   // Delete task (Bureau)
