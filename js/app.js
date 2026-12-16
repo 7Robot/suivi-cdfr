@@ -55,13 +55,33 @@ function escapeHtml(str) {
     .replaceAll("'", '&#39;');
 }
 
-function showToast(message, type = 'info') {
+function showToast(message, type = 'info', undoAction = null) {
   const container = $('#toast-container');
   const el = document.createElement('div');
   el.className = `toast toast-${type}`;
-  el.textContent = message;
+  const span = document.createElement('span');
+  span.textContent = message;
+  el.appendChild(span);
+
+  if (undoAction) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-undo-btn';
+    btn.textContent = 'Annuler';
+    btn.addEventListener('click', () => {
+      el.remove();
+      undoAction();
+    });
+    el.appendChild(btn);
+  }
+
   container.appendChild(el);
-  setTimeout(() => el.remove(), 3200);
+  setTimeout(() => el.remove(), undoAction ? 5000 : 3200);
+}
+
+function renderTaskCheckButton(task) {
+  const isDone = task.status === 'Terminé';
+  return `<button type="button" class="task-check-btn ${isDone ? 'is-checked' : ''}" data-toggle-done="${task.id}" title="${isDone ? 'Décocher pour repasser en cours' : 'Cocher pour marquer comme terminée'}" aria-label="${isDone ? 'Décocher la tâche' : 'Marquer comme terminée'}">✓</button>`;
 }
 
 function openModal(id) {
@@ -780,8 +800,13 @@ function renderTableView(tasks) {
           <tr data-task-row="${t.id}" data-drag-task="${t.id}" draggable="${state.role === 'bureau'}">
             <td><span class="badge ${getThemeClass(t.theme)}">${escapeHtml(t.theme)}</span></td>
             <td class="task-title-cell">
-              ${escapeHtml(t.title)}
-              ${t.deliverable ? `<span class="task-deliverable-sub">🎯 ${escapeHtml(t.deliverable)}</span>` : ''}
+              <div class="task-title-with-check">
+                ${renderTaskCheckButton(t)}
+                <div>
+                  ${escapeHtml(t.title)}
+                  ${t.deliverable ? `<span class="task-deliverable-sub">🎯 ${escapeHtml(t.deliverable)}</span>` : ''}
+                </div>
+              </div>
             </td>
             <td>${renderPersonChips(t.responsibles)}</td>
             <td>${escapeHtml(t.referent2A) || '<span style="opacity:0.4">—</span>'}</td>
@@ -873,7 +898,10 @@ function renderKanbanView(tasks) {
               <span class="badge ${getThemeClass(t.theme)}">${escapeHtml(t.theme)}</span>
             </div>
             <div class="kanban-card-title-row">
-              <h3 class="kanban-card-title">${escapeHtml(t.title)}</h3>
+              <div class="task-title-with-check">
+                ${renderTaskCheckButton(t)}
+                <h3 class="kanban-card-title">${escapeHtml(t.title)}</h3>
+              </div>
               ${dlHtml}
             </div>
             <div class="kanban-card-footer">
@@ -983,7 +1011,10 @@ function renderDeadlinesView(tasks) {
                   : `<span class="deadline-empty">Non définie</span>`
               }
             </div>
-            <div class="deadline-card-title">${escapeHtml(t.title)}</div>
+            <div class="deadline-card-title task-title-with-check">
+              ${renderTaskCheckButton(t)}
+              <span>${escapeHtml(t.title)}</span>
+            </div>
             <div class="deadline-card-meta">
               <span>${pole.icon} ${escapeHtml(pole.shortLabel)}</span>
               <span class="badge ${getStatusClass(t.status)}">${escapeHtml(t.status)}</span>
@@ -1401,7 +1432,10 @@ function renderPeopleView(tasks) {
                 <span class="badge ${getThemeClass(task.theme)}">${escapeHtml(task.theme)}</span>
                 <span class="badge ${getStatusClass(task.status)}">${escapeHtml(task.status)}</span>
               </div>
-              <div class="person-task-title">${escapeHtml(task.title)}</div>
+              <div class="person-task-title task-title-with-check">
+                ${renderTaskCheckButton(task)}
+                <span>${escapeHtml(task.title)}</span>
+              </div>
               <div class="person-task-meta">
                 <span>${pole.icon} ${escapeHtml(pole.shortLabel)}${refInfo}</span>
                 ${dl}
@@ -1496,7 +1530,10 @@ function renderReferentsView(tasks) {
                 <span class="badge ${getThemeClass(task.theme)}">${escapeHtml(task.theme)}</span>
                 <span class="badge ${getStatusClass(task.status)}">${escapeHtml(task.status)}</span>
               </div>
-              <div class="person-task-title">${escapeHtml(task.title)}</div>
+              <div class="person-task-title task-title-with-check">
+                ${renderTaskCheckButton(task)}
+                <span>${escapeHtml(task.title)}</span>
+              </div>
               <div class="person-task-meta">
                 <span>${pole.icon} ${escapeHtml(pole.shortLabel)} · 👤 ${escapeHtml(task.responsibles || 'Non assigné')}</span>
                 ${dl}
@@ -1555,7 +1592,10 @@ function renderDoneArchiveView(doneTasks) {
               <span class="badge ${getThemeClass(t.theme)}">${escapeHtml(t.theme)}</span>
               <span class="badge status-termine">Terminé</span>
             </div>
-            <div class="deadline-card-title">${escapeHtml(t.title)}</div>
+            <div class="deadline-card-title task-title-with-check">
+              ${renderTaskCheckButton(t)}
+              <span>${escapeHtml(t.title)}</span>
+            </div>
             <div class="deadline-card-meta">
               <span>${pole.icon} ${escapeHtml(pole.shortLabel)}</span>
               ${t.deadline ? `<span class="deadline-badge deadline-ok">📅 ${formatDateFr(t.deadline)}</span>` : ''}
@@ -1815,7 +1855,10 @@ function renderQuickAddView() {
                       <span class="badge ${getThemeClass(t.theme)}">${escapeHtml(t.theme)}</span>
                       <span class="badge ${getStatusClass(t.status)}">${escapeHtml(t.status)}</span>
                     </div>
-                    <div class="deadline-card-title">${escapeHtml(t.title)}</div>
+                    <div class="deadline-card-title task-title-with-check">
+              ${renderTaskCheckButton(t)}
+              <span>${escapeHtml(t.title)}</span>
+            </div>
                     <div class="deadline-card-meta">
                       <span>${pole.icon} ${escapeHtml(pole.shortLabel)} · 👤 ${escapeHtml(t.responsibles || 'Non assigné')}</span>
                       ${t.referent2A ? `<span>🎓 ${escapeHtml(t.referent2A)}</span>` : ''}
@@ -2063,6 +2106,36 @@ async function handleQuickStatusChange(taskId, newStatus) {
     if (task) task.status = newStatus;
     renderAll();
     showToast(`Statut mis à jour → ${newStatus}`, 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+    renderAll();
+  }
+}
+
+async function handleToggleDoneTask(taskId) {
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task) return;
+  const prevStatus = task.status;
+  const nextStatus = prevStatus === 'Terminé' ? 'En cours' : 'Terminé';
+  try {
+    await Storage.updateTask(taskId, { status: nextStatus }, state.role);
+    task.status = nextStatus;
+    renderAll();
+    showToast(
+      nextStatus === 'Terminé'
+        ? `✅ « ${task.title} » terminée !`
+        : `↩️ « ${task.title} » repassée en cours`,
+      'success',
+      async () => {
+        try {
+          await Storage.updateTask(taskId, { status: prevStatus }, state.role);
+          task.status = prevStatus;
+          renderAll();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      }
+    );
   } catch (err) {
     showToast(err.message, 'error');
     renderAll();
@@ -2674,6 +2747,12 @@ function bindEvents() {
   });
 
   viewContainer.addEventListener('click', (e) => {
+    const toggleDoneBtn = e.target.closest('[data-toggle-done]');
+    if (toggleDoneBtn) {
+      e.stopPropagation();
+      handleToggleDoneTask(toggleDoneBtn.dataset.toggleDone);
+      return;
+    }
     if (e.target.matches('[data-inline-deadline]')) {
       e.stopPropagation();
       if (typeof e.target.showPicker === 'function') {
