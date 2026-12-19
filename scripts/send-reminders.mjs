@@ -56,11 +56,15 @@ function delayLabel(days) {
 }
 
 async function fetchSupabase(table) {
+  const isNewSecretKey = SUPABASE_SERVICE_ROLE_KEY.startsWith('sb_secret_');
+  const headers = isNewSecretKey
+    ? { apikey: SUPABASE_SERVICE_ROLE_KEY }
+    : {
+        apikey: SUPABASE_SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      };
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?select=*`, {
-    headers: {
-      apikey: SUPABASE_SERVICE_ROLE_KEY,
-      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
-    },
+    headers,
   });
   if (!res.ok) {
     throw new Error(`Erreur Supabase (${table}): ${res.status} ${await res.text()}`);
@@ -148,7 +152,7 @@ async function main() {
 
     const html = `
       <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#0f172a;">
-        <h2 style="color:#2563eb;">🤖 7robot — Rappel de deadline CDFR</h2>
+        <h2 style="color:#2563eb;">7robot — Rappel de deadline CDFR</h2>
         <p>Salut <strong>${member.first_name}</strong>,</p>
         <p>Petit rappel automatique pour tes tâches dont la date limite approche :</p>
         <ul style="padding-left:18px;">${listHtml}</ul>
