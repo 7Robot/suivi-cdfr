@@ -36,9 +36,9 @@ values (1, '2027-05-05')
 on conflict (id) do nothing;
 
 -- ==================== SÉCURITÉ STRICTE (ROW LEVEL SECURITY) ====================
-grant usage on schema public to authenticated;
-grant select, insert, update, delete on public.cdfr_tasks to authenticated;
-grant select, insert, update, delete on public.cdfr_settings to authenticated;
+grant usage on schema public to authenticated, service_role;
+grant select, insert, update, delete on public.cdfr_tasks to authenticated, service_role;
+grant select, insert, update, delete on public.cdfr_settings to authenticated, service_role;
 
 alter table public.cdfr_tasks enable row level security;
 alter table public.cdfr_settings enable row level security;
@@ -127,7 +127,7 @@ create table if not exists public.cdfr_events (
   created_at timestamptz not null default now()
 );
 
-grant select, insert, update, delete on public.cdfr_events to authenticated;
+grant select, insert, update, delete on public.cdfr_events to authenticated, service_role;
 alter table public.cdfr_events enable row level security;
 
 drop policy if exists "Club: lecture événements" on public.cdfr_events;
@@ -157,7 +157,7 @@ create table if not exists public.cdfr_members (
   created_at timestamptz not null default now()
 );
 
-grant select, insert, update, delete on public.cdfr_members to authenticated;
+grant select, insert, update, delete on public.cdfr_members to authenticated, service_role;
 alter table public.cdfr_members enable row level security;
 
 drop policy if exists "Bureau: accès complet annuaire" on public.cdfr_members;
