@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=20261216ad" />
+  <link rel="stylesheet" href="css/styles.css?v=20261223a" />
 </head>
 <body>
   <!-- ==================== ÉCRAN DE CONNEXION OBLIGATOIRE ==================== -->
@@ -162,6 +162,7 @@
           <button class="view-btn" data-view="kanban">🗂️ Kanban</button>
           <button class="view-btn" data-view="deadlines">📅 Deadlines</button>
           <button class="view-btn" data-view="calendar">📆 Calendrier</button>
+          <button class="view-btn" data-view="gantt">📊 Gantt</button>
           <button class="view-btn" data-view="people">👤 Par membre</button>
           <button class="view-btn bureau-only hidden" data-view="referents">🎓 Référents</button>
           <button class="view-btn bureau-only hidden" data-view="directory">📇 Annuaire</button>
@@ -257,6 +258,7 @@
           <button type="button" class="mobile-nav-item" data-mobile-view="kanban">🗂️ Kanban</button>
           <button type="button" class="mobile-nav-item" data-mobile-view="deadlines">📅 Deadlines</button>
           <button type="button" class="mobile-nav-item" data-mobile-view="calendar">📆 Calendrier</button>
+          <button type="button" class="mobile-nav-item" data-mobile-view="gantt">📊 Gantt</button>
           <button type="button" class="mobile-nav-item" data-mobile-view="people">👤 Par membre</button>
           <button type="button" class="mobile-nav-item bureau-only hidden" data-mobile-view="referents">🎓 Référents</button>
           <button type="button" class="mobile-nav-item bureau-only hidden" data-mobile-view="directory">📇 Annuaire</button>
@@ -389,7 +391,13 @@
           <input type="text" id="task-deliverable" placeholder="Ex: Prototype testé sur table" />
         </div>
 
-        <div class="form-grid-2">
+        <div class="form-grid-3">
+          <div class="form-group">
+            <label for="task-start-date">
+              Date de début <span class="lock-pill" id="start-lock-label">🔒 Bureau</span>
+            </label>
+            <input type="date" id="task-start-date" />
+          </div>
           <div class="form-group">
             <label for="task-deadline">
               Date limite <span class="lock-pill" id="deadline-lock-label">🔒 Bureau</span>
@@ -404,6 +412,13 @@
               <option value="Terminé" id="task-status-done-opt">Terminé</option>
             </select>
           </div>
+        </div>
+
+        <div class="form-group">
+          <label>
+            Dépend de (doit être terminé avant) <span class="lock-pill" id="depends-lock-label">🔒 Bureau</span>
+          </label>
+          <div class="depends-picker" id="task-depends-picker"></div>
         </div>
 
         <div class="form-group">
@@ -602,6 +617,6 @@
   <!-- Toast notifications -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="js/app.js?v=20261216ad"></script>
+  <script type="module" src="js/app.js?v=20261223a"></script>
 </body>
 </html>

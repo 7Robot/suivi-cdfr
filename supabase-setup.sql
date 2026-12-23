@@ -18,7 +18,9 @@ create table if not exists public.cdfr_tasks (
   responsibles text not null default '',
   referent_2a text not null default '',
   deliverable text not null default '',
+  start_date date,
   deadline date,
+  depends_on text[] not null default '{}',
   priority text not null default 'Moyenne',
   status text not null default 'À commencer',
   remarks text not null default '',
@@ -98,7 +100,9 @@ begin
       or NEW.responsibles is distinct from OLD.responsibles
       or NEW.referent_2a is distinct from OLD.referent_2a
       or NEW.deliverable is distinct from OLD.deliverable
+      or NEW.start_date is distinct from OLD.start_date
       or NEW.deadline is distinct from OLD.deadline
+      or NEW.depends_on is distinct from OLD.depends_on
       or NEW.priority is distinct from OLD.priority
     then
       raise exception 'Seul le Bureau peut modifier les deadlines et les informations structurelles.';

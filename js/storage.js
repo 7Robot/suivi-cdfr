@@ -39,7 +39,9 @@ function normalizeTaskFromDb(row) {
     responsibles: row.responsibles || '',
     referent2A: row.referent_2a || '',
     deliverable: row.deliverable || '',
+    startDate: row.start_date || '',
     deadline: row.deadline || '',
+    dependsOn: Array.isArray(row.depends_on) ? row.depends_on : [],
     priority: row.priority || 'Moyenne',
     status: normalizeStatus(row.status),
     remarks: row.remarks || '',
@@ -55,7 +57,9 @@ function toDbTask(task) {
     responsibles: task.responsibles,
     referent_2a: task.referent2A,
     deliverable: task.deliverable,
+    start_date: task.startDate || null,
     deadline: task.deadline || null,
+    depends_on: Array.isArray(task.dependsOn) ? task.dependsOn : [],
     priority: task.priority,
     status: task.status,
     remarks: task.remarks,
@@ -244,8 +248,14 @@ export const Storage = {
       dbPatch.referent_2a = safePatch.referent2A;
     if (safePatch.deliverable !== undefined)
       dbPatch.deliverable = safePatch.deliverable;
+    if (safePatch.startDate !== undefined)
+      dbPatch.start_date = safePatch.startDate || null;
     if (safePatch.deadline !== undefined)
       dbPatch.deadline = safePatch.deadline || null;
+    if (safePatch.dependsOn !== undefined)
+      dbPatch.depends_on = Array.isArray(safePatch.dependsOn)
+        ? safePatch.dependsOn
+        : [];
     if (safePatch.priority !== undefined) dbPatch.priority = safePatch.priority;
     if (safePatch.status !== undefined) dbPatch.status = safePatch.status;
     if (safePatch.remarks !== undefined) dbPatch.remarks = safePatch.remarks;

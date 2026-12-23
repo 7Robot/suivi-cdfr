@@ -3,7 +3,7 @@
 // =============================================================================
 import { APP_CONFIG } from './config.js';
 import { BUREAU_THEMES, POLES, STATUSES, TECH_THEMES } from './initial-data.js';
-import { Storage } from './storage.js?v=20261216z';
+import { Storage } from './storage.js?v=20261223a';
 
 const MY_NAME_STORAGE_KEY = '7robot_my_name';
 
@@ -24,6 +24,7 @@ const state = {
   showDoneArchive: false,
   recentlyAddedIds: [],
   calendarMode: 'month', // 'month' | 'week'
+  ganttZoom: 'months', // 'months' | 'weeks'
   calendarYear: nowInit.getFullYear(),
   calendarMonth: nowInit.getMonth(), // 0..11
   calendarWeekStart: '', // ISO du lundi courant (initialisé paresseusement)
@@ -1643,6 +1644,351 @@ function setupCalendarDragAndDrop() {
   });
 }
 
+// ==================== RENDERING: GANTT VIEW (AVEC DÉPENDANCES) ====================
+function getTaskGanttSpan(task, taskMap) {
+  if (!task.deadline) return null;
+  const endIso = task.deadline;
+  let startIso = task.startDate || '';
+
+  if (!startIso && Array.isArray(task.dependsOn) && task.dependsOn.length > 0) {
+    // Démarrer juste après la deadline du prérequis le plus tardif
+    let latestDepEnd = '';
+    task.dependsOn.forEach((depId) => {
+      const dep = taskMap.get(depId);
+      if (dep?.deadline && dep.deadline > latestDepEnd) {
+        latestDepEnd = dep.deadline;
+      }
+    });
+    if (latestDepEnd && latestDepEnd < endIso) {
+      startIso = latestDepEnd;
+    }
+  }
+
+  if (!startIso) {
+    startIso = shiftIsoDate(endIso, -14);
+  }
+  if (startIso >= endIso) {
+    startIso = shiftIsoDate(endIso, -3);
+  }
+  return { startIso, endIso };
+}
+
+function getUnfinishedDeps(task) {
+  if (!Array.isArray(task.dependsOn) || task.dependsOn.length === 0) return [];
+  return task.dependsOn
+    .map((id) => state.tasks.find((t) => t.id === id))
+    .filter((dep) => dep && dep.status !== 'Terminé');
+}
+
+function getGanttBarClass(theme) {
+  if (theme === 'Méca') return 'gantt-bar-meca';
+  if (theme === 'Élec') return 'gantt-bar-elec';
+  if (theme === 'Code') return 'gantt-bar-code';
+  return 'gantt-bar-bureau';
+}
+
+function renderGanttView(tasks) {
+  const container = $('#view-container');
+  const taskMap = new Map(state.tasks.map((t) => [t.id, t]));
+  const datedTasks = tasks.filter((t) => Boolean(t.deadline));
+  const undatedCount = tasks.length - datedTasks.length;
+
+  if (datedTasks.length === 0) {
+    container.innerHTML = `<div class="empty-state">Aucune tâche avec deadline à afficher sur le Gantt pour les filtres actuels.</div>`;
+    return;
+  }
+
+  const today = new Date();
+  const todayIso = toIsoDate(
+    today.getFullYear(),
+    today.getMonth(),
+    today.getDate()
+  );
+
+  // Déterminer les bornes temporelles (du début du mois min jusqu'après la CDFR)
+  let minIso = todayIso;
+  let maxIso = state.settings.competitionDate || '2027-05-15';
+  datedTasks.forEach((t) => {
+    const span = getTaskGanttSpan(t, taskMap);
+    if (span.startIso < minIso) minIso = span.startIso;
+    if (span.endIso > maxIso) maxIso = span.endIso;
+  });
+
+  const minDateObj = parseIsoDate(minIso);
+  const timelineStartIso = toIsoDate(
+    minDateObj.getFullYear(),
+    minDateObj.getMonth(),
+    1
+  );
+  const maxDateObj = parseIsoDate(maxIso);
+  const timelineEndDate = new Date(
+    maxDateObj.getFullYear(),
+    maxDateObj.getMonth() + 1,
+    7
+  );
+  const timelineEndIso = toIsoDate(
+    timelineEndDate.getFullYear(),
+    timelineEndDate.getMonth(),
+    timelineEndDate.getDate()
+  );
+
+  const totalDays = Math.max(30, diffIsoDays(timelineStartIso, timelineEndIso));
+  const pxPerDay = state.ganttZoom === 'weeks' ? 16 : 7.5;
+  const trackWidth = Math.round(totalDays * pxPerDay);
+  const xForIso = (iso) =>
+    Math.round(diffIsoDays(timelineStartIso, iso) * pxPerDay);
+
+  // Ticks (Mois ou Semaines)
+  const ticks = [];
+  if (state.ganttZoom === 'weeks') {
+    let cur = getMondayIso(timelineStartIso);
+    while (cur < timelineEndIso) {
+      const x = xForIso(cur);
+      if (x >= 0) {
+        const d = parseIsoDate(cur);
+        const lbl = d.toLocaleDateString('fr-FR', {
+          day: 'numeric',
+          month: 'short',
+        });
+        ticks.push({ x, label: lbl });
+      }
+      cur = shiftIsoDate(cur, 7);
+    }
+  } else {
+    let y = minDateObj.getFullYear();
+    let m = minDateObj.getMonth();
+    while (true) {
+      const iso = toIsoDate(y, m, 1);
+      if (iso >= timelineEndIso) break;
+      const d = new Date(y, m, 1);
+      const lbl = d.toLocaleDateString('fr-FR', {
+        month: 'short',
+        year: '2-digit',
+      });
+      ticks.push({ x: xForIso(iso), label: lbl });
+      m++;
+      if (m > 11) {
+        m = 0;
+        y++;
+      }
+    }
+  }
+
+  // Événements jalons (Compétitions : Coupe Junior, Coupe de France...)
+  const milestones = state.events
+    .filter((ev) => ev.category === 'competition' && ev.startDate)
+    .filter((ev) => ev.startDate >= timelineStartIso && ev.startDate <= timelineEndIso);
+
+  const polesToShow =
+    state.activePole === 'all'
+      ? POLES.filter((p) => !p.bureauOnly)
+      : POLES.filter((p) => p.id === state.activePole);
+
+  const POLE_H = 34;
+  const ROW_H = 44;
+  let currentY = 0;
+  const barCoords = new Map(); // taskId -> { startX, endX, centerY, startIso, endIso, task }
+  let rowsHtml = '';
+
+  const gridlinesHtml = ticks
+    .map((tk) => `<div class="gantt-gridline" style="left:${tk.x}px;"></div>`)
+    .join('');
+
+  polesToShow.forEach((pole) => {
+    const poleTasks = datedTasks.filter((t) => t.pole === pole.id);
+    if (poleTasks.length === 0) return;
+
+    rowsHtml += `
+      <div class="gantt-pole-row">
+        <div class="gantt-pole-label">${pole.icon} ${escapeHtml(pole.shortLabel)} (${poleTasks.length})</div>
+        <div class="gantt-track" style="width:${trackWidth}px;">${gridlinesHtml}</div>
+      </div>
+    `;
+    currentY += POLE_H;
+
+    poleTasks.forEach((t) => {
+      const span = getTaskGanttSpan(t, taskMap);
+      const startX = Math.max(0, xForIso(span.startIso));
+      const endX = Math.max(startX + 18, xForIso(span.endIso));
+      const barW = Math.max(18, endX - startX);
+      const centerY = currentY + ROW_H / 2;
+
+      barCoords.set(t.id, {
+        startX,
+        endX: startX + barW,
+        centerY,
+        startIso: span.startIso,
+        endIso: span.endIso,
+        task: t,
+      });
+
+      const unfinishedDeps = getUnfinishedDeps(t);
+      const isBlocked = unfinishedDeps.length > 0;
+      const isOverdue = getDeadlineClass(t) === 'deadline-overdue';
+      const isTodo = t.status === 'À commencer';
+      const depTooltip = isBlocked
+        ? ` · Dépend de : ${unfinishedDeps.map((d) => d.title).join(', ')}`
+        : '';
+
+      rowsHtml += `
+        <div class="gantt-row">
+          <div class="gantt-row-label" data-open-task="${t.id}" title="${escapeHtml(t.title)}${depTooltip}">
+            <span class="gantt-row-title">${isBlocked ? '🔗 ' : ''}${escapeHtml(t.title)}</span>
+          </div>
+          <div class="gantt-track" style="width:${trackWidth}px;">
+            ${gridlinesHtml}
+            <div class="gantt-bar ${getGanttBarClass(t.theme)} ${isTodo ? 'is-todo' : ''} ${isOverdue ? 'is-overdue' : ''} ${isBlocked ? 'is-blocked' : ''}"
+                 style="left:${startX}px;width:${barW}px;"
+                 data-open-task="${t.id}"
+                 title="${escapeHtml(t.title)} (${formatDateFr(span.startIso)} → ${formatDateFr(span.endIso)})${depTooltip}">
+              <span class="gantt-bar-label">${escapeHtml(t.theme)} · ${formatDateFr(span.endIso)}</span>
+            </div>
+            ${
+              t.responsibles
+                ? `<span class="gantt-bar-resp" style="left:${startX + barW + 8}px;">👤 ${escapeHtml(t.responsibles)}</span>`
+                : ''
+            }
+          </div>
+        </div>
+      `;
+      currentY += ROW_H;
+    });
+  });
+
+  // Flèches SVG de dépendances (Tâche prérequise -> Tâche dépendante)
+  const totalHeight = currentY;
+  const arrows = [];
+  let depLinksCount = 0;
+
+  barCoords.forEach((targetCoord, targetId) => {
+    const deps = targetCoord.task.dependsOn || [];
+    deps.forEach((depId) => {
+      const srcCoord = barCoords.get(depId);
+      if (!srcCoord) return;
+      depLinksCount++;
+      const x1 = srcCoord.endX;
+      const y1 = srcCoord.centerY;
+      const x2 = targetCoord.startX;
+      const y2 = targetCoord.centerY;
+
+      const isConflict =
+        srcCoord.task.status !== 'Terminé' &&
+        srcCoord.endIso > targetCoord.startIso;
+      const stroke = isConflict ? '#ef4444' : '#3b82f6';
+      const marker = isConflict ? 'url(#gantt-arrow-red)' : 'url(#gantt-arrow-blue)';
+
+      // Chemin orthogonal propre (coude)
+      let pathD = '';
+      if (x2 >= x1 + 14) {
+        const midX = Math.round((x1 + x2) / 2);
+        pathD = `M ${x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${x2 - 2} ${y2}`;
+      } else {
+        const outX = x1 + 12;
+        const inX = Math.max(4, x2 - 12);
+        const midY = y1 < y2 ? y2 - 18 : y2 + 18;
+        pathD = `M ${x1} ${y1} L ${outX} ${y1} L ${outX} ${midY} L ${inX} ${midY} L ${inX} ${y2} L ${x2 - 2} ${y2}`;
+      }
+
+      arrows.push(
+        `<path d="${pathD}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" marker-end="${marker}" opacity="0.88" />`
+      );
+    });
+  });
+
+  const todayX = xForIso(todayIso);
+  const todayOverlay =
+    todayX >= 0 && todayX <= trackWidth
+      ? `<div class="gantt-today-line" style="left:${todayX}px;"></div>`
+      : '';
+  const todayTag =
+    todayX >= 0 && todayX <= trackWidth
+      ? `<div class="gantt-today-tag" style="left:${todayX}px;">Aujourd'hui</div>`
+      : '';
+
+  const milestonesLines = milestones
+    .map(
+      (ev) =>
+        `<div class="gantt-milestone-line" style="left:${xForIso(ev.startDate)}px;"></div>`
+    )
+    .join('');
+  const milestonesTags = milestones
+    .map(
+      (ev) =>
+        `<div class="gantt-milestone-tag" style="left:${xForIso(ev.startDate)}px;" title="${escapeHtml(ev.title)} (${formatEventDateRange(ev)})">🏆 ${escapeHtml(ev.title.replace('Coupe de France de Robotique', 'CDFR').replace('Coupe de France Occitanie Junior', 'Coupe Junior'))}</div>`
+    )
+    .join('');
+
+  container.innerHTML = `
+    <div class="gantt-shell">
+      <div class="gantt-header">
+        <div>
+          <h2>📊 Diagramme de Gantt &amp; Dépendances</h2>
+          <div class="gantt-header-sub">
+            ${datedTasks.length} tâche(s) planifiée(s) · ${depLinksCount} lien(s) de dépendance${isBureauView() ? ' · Cliquez sur une tâche pour définir sa date de début ou ses prérequis' : ''}
+          </div>
+        </div>
+        <div class="calendar-mode-switch" role="group" aria-label="Zoom du Gantt">
+          <button type="button" class="calendar-mode-btn ${state.ganttZoom === 'months' ? 'active' : ''}" data-gantt-zoom="months">Vue Mois</button>
+          <button type="button" class="calendar-mode-btn ${state.ganttZoom === 'weeks' ? 'active' : ''}" data-gantt-zoom="weeks">Vue Semaines</button>
+        </div>
+      </div>
+
+      <div class="gantt-scroll">
+        <div class="gantt-board">
+          <div class="gantt-timeline-head">
+            <div class="gantt-label-col-head">Tâche / Sous-projet</div>
+            <div class="gantt-scale" style="width:${trackWidth}px;">
+              ${ticks.map((tk) => `<div class="gantt-tick" style="left:${tk.x}px;">${escapeHtml(tk.label)}</div>`).join('')}
+              ${todayTag}
+              ${milestonesTags}
+            </div>
+          </div>
+
+          <div class="gantt-rows-wrap" style="min-height:${totalHeight}px;">
+            ${rowsHtml}
+            <div style="position:absolute;top:0;bottom:0;left:260px;width:${trackWidth}px;pointer-events:none;" class="gantt-markers-layer">
+              ${todayOverlay}
+              ${milestonesLines}
+            </div>
+            <svg class="gantt-svg-overlay" width="${trackWidth}" height="${totalHeight}" viewBox="0 0 ${trackWidth} ${totalHeight}">
+              <defs>
+                <marker id="gantt-arrow-blue" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <path d="M 0 1 L 7 4 L 0 7 z" fill="#3b82f6" />
+                </marker>
+                <marker id="gantt-arrow-red" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <path d="M 0 1 L 7 4 L 0 7 z" fill="#ef4444" />
+                </marker>
+              </defs>
+              ${arrows.join('')}
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="gantt-legend">
+        <div class="calendar-legend-items">
+          <span><span class="badge theme-meca">Méca</span></span>
+          <span><span class="badge theme-elec">Élec</span></span>
+          <span><span class="badge theme-code">Code</span></span>
+          <span>🔗 Dépend d'une tâche non terminée</span>
+          <span style="color:#3b82f6;font-weight:700;">➔ Dépendance OK</span>
+          <span style="color:#ef4444;font-weight:700;">➔ Conflit de dates</span>
+        </div>
+        <div>
+          ${undatedCount > 0 ? `<span>${undatedCount} tâche(s) sans deadline non affichée(s)</span>` : ''}
+        </div>
+      </div>
+    </div>
+  `;
+
+  container.querySelectorAll('[data-gantt-zoom]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.ganttZoom = btn.dataset.ganttZoom;
+      renderAll();
+    });
+  });
+}
+
 // ==================== RENDERING: PEOPLE VIEW ====================
 function renderPeopleView(tasks) {
   const container = $('#view-container');
@@ -2496,6 +2842,8 @@ function renderAll() {
     renderDeadlinesView(activeTasks);
   } else if (state.activeView === 'calendar') {
     renderCalendarView(activeTasks);
+  } else if (state.activeView === 'gantt') {
+    renderGanttView(activeTasks);
   } else if (state.activeView === 'referents') {
     renderReferentsView(activeTasks);
   } else {
@@ -2622,7 +2970,9 @@ function openTaskModal(taskId = null, prefillDeadline = '') {
         responsibles: '',
         referent2A: '',
         deliverable: '',
+        startDate: '',
         deadline: prefillDeadline,
+        dependsOn: [],
         priority: 'Moyenne',
         status: 'À commencer',
         remarks: '',
@@ -2648,12 +2998,54 @@ function openTaskModal(taskId = null, prefillDeadline = '') {
   $('#task-responsibles').value = task.responsibles;
   $('#task-referent').value = task.referent2A;
   $('#task-deliverable').value = task.deliverable;
+  $('#task-start-date').value = task.startDate || '';
   $('#task-deadline').value = task.deadline || '';
   $('#task-status').value = task.status;
   $('#task-remarks').value = task.remarks;
 
   const isBureau = isBureauView();
   const canEditMemberFields = getEffectiveRole() === 'membre' || isBureau;
+
+  // Rendre le sélecteur de dépendances (éditable Bureau, lecture seule Membre)
+  const depsContainer = $('#task-depends-picker');
+  const selectedDeps = new Set(Array.isArray(task.dependsOn) ? task.dependsOn : []);
+  const otherTasks = state.tasks
+    .filter((t) => t.id !== task.id && (isBureau || t.pole !== 'bureau'))
+    .sort((a, b) => (a.deadline || '9999').localeCompare(b.deadline || '9999'));
+
+  if (isBureau) {
+    depsContainer.innerHTML =
+      otherTasks.length === 0
+        ? '<span style="font-size:0.8rem;color:var(--text-soft);">Aucune autre tâche disponible.</span>'
+        : otherTasks
+            .map((ot) => {
+              const checked = selectedDeps.has(ot.id) ? 'checked' : '';
+              const pole = getPoleInfo(ot.pole);
+              return `
+                <label class="depends-option">
+                  <input type="checkbox" value="${escapeHtml(ot.id)}" ${checked} />
+                  <span>${pole.icon} ${escapeHtml(ot.title)}</span>
+                  <span class="depends-option-meta">${ot.deadline ? formatDateFr(ot.deadline) : '—'}</span>
+                </label>
+              `;
+            })
+            .join('');
+  } else {
+    const depObjects = Array.from(selectedDeps)
+      .map((did) => state.tasks.find((t) => t.id === did))
+      .filter(Boolean);
+    depsContainer.innerHTML =
+      depObjects.length === 0
+        ? '<span style="font-size:0.8rem;color:var(--text-soft);">Aucun prérequis défini.</span>'
+        : `<div class="depends-readonly-list">
+            ${depObjects
+              .map((d) => {
+                const done = d.status === 'Terminé';
+                return `<span class="depends-badge ${done ? 'is-done' : ''}">${done ? '✅' : '⏳'} ${escapeHtml(d.title)}</span>`;
+              })
+              .join('')}
+          </div>`;
+  }
 
   const allKnown = getKnownNames('all');
   const knownRefs = getKnownNames('referent');
@@ -2684,6 +3076,7 @@ function openTaskModal(taskId = null, prefillDeadline = '') {
     '#task-theme',
     '#task-title',
     '#task-deliverable',
+    '#task-start-date',
     '#task-deadline',
   ].forEach((sel) => {
     $(sel).disabled = !isBureau;
@@ -2698,7 +3091,9 @@ function openTaskModal(taskId = null, prefillDeadline = '') {
     doneOpt.disabled = !isBureau;
   }
 
+  $('#start-lock-label').classList.toggle('hidden', isBureau);
   $('#deadline-lock-label').classList.toggle('hidden', isBureau);
+  $('#depends-lock-label').classList.toggle('hidden', isBureau);
   $('#btn-save-task').classList.toggle('hidden', !canEditMemberFields);
   $('#btn-delete-task').classList.toggle('hidden', isNew || !isBureau);
   $('#btn-duplicate-task').classList.toggle('hidden', isNew || !isBureau);
@@ -3481,6 +3876,10 @@ function bindEvents() {
       ? modalRefPicker.getValue()
       : $('#task-referent').value.trim();
 
+    const selectedDependsOn = Array.from(
+      document.querySelectorAll('#task-depends-picker input[type="checkbox"]:checked')
+    ).map((cb) => cb.value);
+
     try {
       if (isNew) {
         const newTask = {
@@ -3491,7 +3890,9 @@ function bindEvents() {
           responsibles: responsiblesVal,
           referent2A: referentVal,
           deliverable: $('#task-deliverable').value.trim(),
+          startDate: $('#task-start-date').value,
           deadline: $('#task-deadline').value,
+          dependsOn: selectedDependsOn,
           priority: 'Moyenne',
           status: $('#task-status').value,
           remarks: $('#task-remarks').value.trim(),
@@ -3509,7 +3910,9 @@ function bindEvents() {
                 responsibles: responsiblesVal,
                 referent2A: referentVal,
                 deliverable: $('#task-deliverable').value.trim(),
+                startDate: $('#task-start-date').value,
                 deadline: $('#task-deadline').value,
+                dependsOn: selectedDependsOn,
                 status: $('#task-status').value,
                 remarks: $('#task-remarks').value.trim(),
               }
